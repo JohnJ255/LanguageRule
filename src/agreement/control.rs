@@ -3,6 +3,11 @@
 use super::{emit, exact, unique, Finding, Replacement, Token};
 
 fn subject_agrees(subject: &Token, tag: &str) -> bool {
+    // A possessive may carry another dictionary reading ("his" as NNS).
+    // It introduces a noun phrase, not the subject of a control verb.
+    if subject.has("PRP$") || subject.has("POS") {
+        return false;
+    }
     if subject.has("PRP_S") {
         return true;
     }
@@ -12,16 +17,69 @@ fn subject_agrees(subject: &Token, tag: &str) -> bool {
     let singular = exact(subject, "NN")
         || exact(subject, "NNP")
         || exact(subject, "NN:UN") && subject.chunks.contains(&"E-NP-singular");
-    plural != singular
-        && match tag {
-            "VBD" => true,
-            "VBP" => plural,
-            "VBZ" => singular,
-            _ => false,
+    match tag {
+        // Past tense does not require a number choice. Admit a collective
+        // with both NN and NNS readings only at a confirmed nominal head.
+        "VBD" => {
+            plural != singular
+                || plural && singular && subject.chunks.iter().any(|tag| tag.starts_with("E-NP-"))
         }
+        "VBP" => plural && !singular,
+        "VBZ" => singular && !plural,
+        _ => false,
+    }
 }
 
-fn complement(lemma: &str, verb: &Token, object: &Token, next: Option<&Token>) -> bool {
+fn companion(tail: &[Token]) -> bool {
+    match tail {
+        [person, ..] if person.has("PRP_O") || person.has("NNP") => true,
+        [det, noun, ..] if det.has("DT") || det.has("PRP$") => {
+            noun.has("NN") || noun.has("JJ") && tail.get(2).is_some_and(|t| t.has("NN"))
+        }
+        [group, ..] => group.has("NNS") && !group.has("VB"),
+        _ => false,
+    }
+}
+
+// Require a compatible pair, not just any adverb to the right of a homonym.
+// A following bare noun could instead be the head ("turn back time").
+fn directional(verb: &Token, particle: &Token, tail: &[Token]) -> bool {
+    (particle.has("RB") || particle.has("RP"))
+        && matches!(
+            (verb.lower.as_str(), particle.lower.as_str()),
+            (
+                "turn" | "go" | "come" | "walk" | "drive" | "head" | "move",
+                "back"
+            ) | ("turn" | "walk" | "drive" | "move", "away" | "around")
+                | ("walk" | "drive" | "move" | "go", "on")
+                | ("stay" | "remain", "behind")
+        )
+        && (closed(tail)
+            || matches!(tail, [prep, target, ..] if prep.has("IN")
+        && matches!(prep.lower.as_str(),"to" | "towards" | "toward" | "from" | "at")
+        && (target.has("DT") || target.has("NN") || target.has("PRP$"))))
+}
+
+fn complement(lemma: &str, verb: &Token, object: &Token, tail: &[Token]) -> bool {
+    let next = tail.first();
+    let controlled = matches!(lemma, "intend" | "decide" | "agree" | "promise" | "refuse");
+    if controlled {
+        let takes_companion = match (verb.lower.as_str(), object.lower.as_str()) {
+            ("wait", "for") | ("stay" | "remain" | "live" | "wait" | "sit" | "stand", "with") => {
+                true
+            }
+            // A mass noun can itself be the object of "promise", "agree"
+            // or "refuse": "They refused work with the agency."
+            ("travel" | "work", "with") => matches!(lemma, "decide" | "intend"),
+            _ => false,
+        };
+        if takes_companion && object.has("IN") {
+            return companion(tail);
+        }
+        if directional(verb, object, tail) {
+            return true;
+        }
+    }
     // A preposition alone is not evidence: "plan work on ...", "plan
     // travel to ..." and "offer help to ..." can have nominal objects.
     if matches!(
@@ -31,7 +89,7 @@ fn complement(lemma: &str, verb: &Token, object: &Token, next: Option<&Token>) -
         // Stative predicates take a location rather than a destination.
         // A complete locative complement is stronger evidence than a
         // following particle alone. Avoid "plan work in" and "plan travel in".
-        return matches!(lemma, "intend" | "decide" | "agree" | "promise" | "refuse")
+        return controlled
             && matches!(
                 verb.lower.as_str(),
                 "stay"
@@ -259,6 +317,25 @@ fn event_or_place(tail: &[Token], place: bool) -> bool {
         [adj, noun, end @ ..] if (adj.has("JJ") || adj.has("NN")) && closed(end) => noun,
         _ => return false,
     };
+    // A scheduled gathering, like a weather event, can mark a boundary
+    // in time. Restrict the former to a definite occasion; do not treat
+    // an arbitrary appointment or a work schedule as evidence for motion.
+    let gathering = det.lower == "the"
+        && !rest.iter().take(2).any(|t| {
+            matches!(
+                t.lower.as_str(),
+                "board"
+                    | "staff"
+                    | "business"
+                    | "work"
+                    | "union"
+                    | "team"
+                    | "medical"
+                    | "family"
+                    | "department"
+                    | "office"
+            )
+        });
     head.readings.iter().any(|r| {
         r.pos.starts_with("NN")
             && if place {
@@ -300,7 +377,25 @@ fn event_or_place(tail: &[Token], place: bool) -> bool {
                         | "tornado"
                         | "flood"
                         | "fog"
-                )
+                ) || gathering
+                    && matches!(
+                        r.lemma.as_str(),
+                        "meeting"
+                            | "conference"
+                            | "lecture"
+                            | "seminar"
+                            | "debate"
+                            | "ceremony"
+                            | "festival"
+                            | "concert"
+                            | "recital"
+                            | "performance"
+                            | "rehearsal"
+                            | "screening"
+                            | "show"
+                            | "parade"
+                            | "reception"
+                    )
             }
     })
 }
@@ -325,10 +420,10 @@ fn timing(prep: &Token, tail: &[Token]) -> bool {
 // Preserve both readings and only offer a conditional suggestion for a
 // time of movement or a concrete destination, outside work/leave contexts.
 fn motion(lemma: &str, ts: &[Token], index: usize) -> bool {
-    let [subject, _, verb, prep, tail @ ..] = &ts[index..] else {
+    let [_, _, verb, prep, tail @ ..] = &ts[index..] else {
         return false;
     };
-    if !verb.has("NN") || !prep.has("IN") || subject.has("PRP$") || subject.has("POS") {
+    if !verb.has("NN") || !prep.has("IN") {
         return false;
     }
     let evidence = match (lemma, verb.lower.as_str()) {
@@ -390,13 +485,7 @@ pub(super) fn check(text: &str, ts: &[Token], out: &mut Vec<Finding>) {
             if !matches!(r.pos.as_str(), "VBD" | "VBZ" | "VBP") || !subject_agrees(s, &r.pos) {
                 return None;
             }
-            let waiting = verb.lower == "wait"
-                && matches!(r.lemma.as_str(), "agree" | "decide" | "intend" | "promise")
-                && object.lower == "for" && object.has("IN")
-                && !s.has("PRP$")
-                && (matches!(&ts[index + 4..], [pronoun, ..] if pronoun.has("PRP_O"))
-                    || matches!(&ts[index + 4..], [det, noun, ..] if det.has("DT") && noun.has("NN")));
-            if waiting || complement(&r.lemma, verb, object, ts.get(index + 4)) {
+            if complement(&r.lemma, verb, object, &ts[index + 4..]) {
                 return Some("Consider using a to-infinitive after this verb.");
             }
             if motion(&r.lemma, ts, index) {

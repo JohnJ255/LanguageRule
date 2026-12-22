@@ -187,8 +187,31 @@ fn locative_group(prep: &Token, words: &[Token], case: &str) -> bool {
 }
 
 pub(super) fn postposed_predicate<'s, 't>(ts: &'s [Token<'t>]) -> Option<&'s [Token<'t>]> {
-    let (prep, phrase) = ts.split_first()?;
-    let case = postposed_case(prep)?;
+    // Resolve a compound locative before falling back to a bare
+    // preposition. Compare "с крыши" (source) and "рядом с крышей".
+    let (prep, phrase, case) = match ts {
+        [adverb, prep, rest @ ..] if adverb.has("ADV") && prep.has("PREP") => {
+            let case = match (adverb.lower.as_str(), prep.lower.as_str()) {
+                ("рядом", "с" | "со") => ":T",
+                (
+                    "слева"
+                    | "справа"
+                    | "вдали"
+                    | "вдалеке"
+                    | "недалеко"
+                    | "невдалеке"
+                    | "неподалёку"
+                    | "неподалеку"
+                    | "вблизи",
+                    "от",
+                ) => ":R",
+                _ => return None,
+            };
+            (prep, rest, case)
+        }
+        [prep, rest @ ..] => (prep, rest, postposed_case(prep)?),
+        [] => return None,
+    };
     // At most numeral + adjective + head + adjective + genitive.
     for (index, word) in phrase.iter().take(6).enumerate().skip(1) {
         if word.has("VB:Past:") && locative_group(prep, &phrase[..index], case) {
@@ -785,6 +808,46 @@ fn infinitive_question(conj: &Token, tail: &[Token]) -> bool {
         .is_some_and(|t| t.has("VB:INF:") && !(conj.lower == "как" && t.lower == "есть"))
 }
 
+// A time clause need not be governed by a verb of thought or speech.
+// Require its own agreeing subject, rather than treating a second
+// finite verb as sufficient ("приходил когда хотел").
+fn temporal_subject(verb: &Token, modifier: Option<&Token>, subject: &Token) -> bool {
+    if !finite(verb) || subject.has("VB:") {
+        return false;
+    }
+    subject
+        .readings
+        .iter()
+        .filter_map(super::nominative)
+        .any(|feature| {
+            if modifier.is_some_and(|t| !super::exact(t, &format!("ADJ:Posit:{feature}:Nom"))) {
+                return false;
+            }
+            verb.readings.iter().any(|r| {
+                if r.pos.starts_with("VB:Past:") {
+                    r.pos.rsplit(':').next() == Some(feature)
+                } else {
+                    (r.pos.starts_with("VB:Real:") || r.pos.starts_with("VB:Fut:"))
+                        && r.pos
+                            .ends_with(if feature == "PL" { ":PL:P3" } else { ":Sin:P3" })
+                }
+            })
+        })
+}
+
+fn temporal_clause(head: &Token, tail: &[Token]) -> bool {
+    let [a, b, rest @ ..] = tail else {
+        return false;
+    };
+    finite(head)
+        && !head.has("NN:")
+        && (temporal_subject(a, None, b)
+            || temporal_subject(b, None, a)
+            || rest.first().is_some_and(|c| {
+                temporal_subject(a, Some(b), c) || temporal_subject(c, Some(a), b)
+            }))
+}
+
 pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
     let (Some(head), [conj, tail @ ..]) = (left.last(), right) else {
         return false;
@@ -804,6 +867,9 @@ pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
             && pronoun.readings.iter().any(|r| r.lemma == "тот" && r.pos == "ADJ:MPR:Neut:P"));
     if tail.first().is_some_and(|t| t.lower == "попало") && !literal_popalo(right) {
         return false;
+    }
+    if conj.lower == "когда" && temporal_clause(head, tail) {
+        return true;
     }
     let question = infinitive_question(conj, tail);
     if !question

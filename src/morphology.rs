@@ -231,6 +231,11 @@ impl Lexicon {
         Ok(self)
     }
 
+    /// Active context pass, separate from user-visible grammar rules.
+    pub fn context_rules(&self) -> &crate::ContextRules {
+        &self.context
+    }
+
     /// Загружает морфологию из подкаталога `ru` или `en` доверенного
     /// каталога ресурсов 6.8. Не загружает грамматику и орфографию.
     ///

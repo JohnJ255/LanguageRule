@@ -37,6 +37,14 @@ fn packs_choose_contextual_readings_and_group_only_agreeing_neighbours() {
         );
     }
     let en = &packs.by_code("en").unwrap().lexicon;
+    for s in ["We may move.", "We may not move.", "We may not even move."] {
+        let tokens = tokenize(en, s);
+        let t = tokens.iter().find(|t| t.raw == "move").unwrap();
+        assert!(
+            t.original_readings().len() > 1 && t.readings.len() == 1 && t.readings[0].pos == "VB",
+            "{s}: {t:?}"
+        );
+    }
     let ts = tokenize(en, "We had already left. My best friends left.");
     assert!(ts[2].chunks.contains(&"I-VP") && ts[3].chunks.contains(&"I-VP"));
     assert!(!ts[3].chunks.contains(&"B-VP"));

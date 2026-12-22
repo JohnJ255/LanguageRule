@@ -122,18 +122,38 @@ For example, if `N` and `V` are possible after a determiner `D`:
 ```
 
 Rules run in file order, left to right, after native tagging and before
-phrase grouping. `filter` keeps matching POS tags, `remove` excludes them.
+final phrase grouping. `filter` keeps matching POS tags, `remove` excludes them.
 The action matches a regular expression against the entire tag. No rule
 can remove the last reading. `Token::original_readings()` retains the
 dictionary analyses. See the [English](en/disambiguation.xml) and
 [Russian](ru/disambiguation.xml) examples.
 
-This is a strict subset, not a LanguageTool file loader: 1–128 unique rule
-IDs, 1–16 fixed positions within one sentence, one marked position,
-`token`, `and`, `or` and `exception`. No skips, repetitions, chunk predicates,
-`SENT_START`, references, tag creation or external filters. Unsupported
-constructs reject the file. These rules do not emit findings and are not
-included in grammar coverage.
+Patterns cannot cross sentence boundaries. Use a DTD-free file up to 4 MiB,
+1–2,048 rules, up to 64 positions per pattern and up to 32 repetitions per
+position. Use unique IDs for `rule` and `rulegroup`. Nested rules can omit
+their ID. Unsupported actions and filters reject the file. These rules do
+not emit findings; `/coverage` counts them separately as `context_rules`.
+
+* Use `token`, `and`, `or`, `exception`, `antipattern` (also shared within a group),
+  `min`, `max`, `skip`, `SENT_START` and `SENT_END` to specify context.
+  Set `raw_pos="yes"` on the pattern for original readings. Predicates with
+  `chunk` or `chunk_re` use preliminary groups. Groups are rebuilt after the pass.
+* Mark the target with `marker`. When omitted, `filter` and simple `postag`
+  assignment target the first position. Skipped words do not change.
+  `add`, `replace` and `remove` accept `wd` with a lemma and POS tag. Other
+  operations include `filterall`, feature unification, tag references via
+  `match` and `ignore_spelling`, which does not suppress grammar. The two
+  supported partial-word dictionary filters for RU/EN use Rust, not Java.
+* Use `try_tokenize` for explicit errors when the match budget runs out.
+  `Checker::check` also returns an error (HTTP 503), whereas `tokenize`
+  falls back to native analysis without XML. To experiment directly, call
+  `ContextRules::parse(xml)` and then `apply(&lex, &mut tokens)` once on
+  tokenized input. Discard the slice on error. This low-level method does
+  not rebuild groups.
+
+This is not full LanguageTool compatibility. The separate [annotation
+audit](../docs/disambiguation.md) does not install external context rules.
+For action examples and constraints see the [engine tests](../src/grammar/disambiguation.rs).
 
 ## Limits and extension points
 

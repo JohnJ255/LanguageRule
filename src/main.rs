@@ -89,6 +89,7 @@ fn coverage(packs: &Packs) -> Value {
     for (code, pack) in packs.iter() {
         if let Some(engine) = &pack.checker {
             result[code] = json!(engine.grammar.coverage);
+            result[code]["context_rules"] = json!(pack.lexicon.context_rules().len());
         }
     }
     result

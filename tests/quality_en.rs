@@ -9,7 +9,140 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
     let packs = Packs::load(path, &path.join("languages"), Some("en"), false).unwrap();
     let en = packs.by_code("en").unwrap().checker.as_ref().unwrap();
     let check = |text: &str| en.check(text, &HashSet::new(), &HashSet::new()).unwrap();
+    // Verify the actual reading, not just the absence of a warning. A
+    // contextual choice must never erase the public dictionary readings.
+    for (text, word, pos) in [
+        ("We may book a small room.", "book", "VB"),
+        ("The visitors may dance outside.", "dance", "VB"),
+        ("A deer stood beside the river.", "deer", "NN"),
+        ("The play ended at midnight.", "play", "NN:UN"),
+        ("They stayed with friends.", "with", "IN"),
+        ("We turned back.", "back", "RB"),
+        ("The road maps we need include the coast.", "maps", "NNS"),
+        ("The road maps we need include the coast.", "include", "VBP"),
+        (
+            "The stories he wants describe the journey.",
+            "describe",
+            "VBP",
+        ),
+    ] {
+        let tokens = languagerule::tokenize(&en.lexicon, text);
+        let token = tokens.iter().find(|t| t.raw == word).unwrap();
+        assert!(
+            !token.readings.is_empty() && token.readings.iter().all(|r| r.pos == pos),
+            "{text}: {token:?}"
+        );
+        assert_eq!(
+            token.original_readings(),
+            en.lexicon.analyze(word),
+            "{text}"
+        );
+    }
+    for (text, word, keep) in [
+        (
+            "The coach thinks its still closed on Sundays.",
+            "still",
+            "RB",
+        ),
+        ("Have the police arrested him?", "police", "NNS"),
+        ("There were so may people at the station.", "people", "NNS"),
+        ("For the maps we need include the scale.", "include", "VB"),
+        (
+            "The notes I need include in this draft are brief.",
+            "include",
+            "VB",
+        ),
+        ("They may not book a table.", "book", "VB"),
+        ("The May dance was a success.", "dance", "NN"),
+        ("A sports car appeared.", "sports", "NNS"),
+        ("They will turn back pages.", "back", "NN"),
+    ] {
+        let tokens = languagerule::tokenize(&en.lexicon, text);
+        let token = tokens.iter().find(|t| t.raw == word).unwrap();
+        assert!(
+            token.readings.iter().any(|r| r.pos.starts_with(keep)),
+            "{text}: {token:?}"
+        );
+    }
     for (id, text, span, replacement) in [
+        (
+            "IT_IS_2",
+            "The coach thinks its still closed on Sundays.",
+            "its",
+            "it's",
+        ),
+        (
+            "MAY_MANY",
+            "There were so may people at the station.",
+            "may",
+            "many",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "I decided work with him.",
+            "work",
+            "to work",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "The crew wanted leave before dawn.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "My friends wanted leave after the performance.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "Eva wants leave before the evening concert.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "He wanted leave before the meeting.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "They decided stay with her.",
+            "stay",
+            "to stay",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "We agreed remain with the family.",
+            "remain",
+            "to remain",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "A guide decided turn around.",
+            "turn",
+            "to turn",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "The hikers agreed head back.",
+            "head",
+            "to head",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "She decided walk away.",
+            "walk",
+            "to walk",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "Our driver decided turn back.",
+            "turn",
+            "to turn",
+        ),
         (
             "MISSING_TO_BEFORE_A_VERB",
             "You would love meet them.",
@@ -279,6 +412,16 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
         assert!(check(&fixed).iter().all(|m| m.rule.id != id), "{fixed}");
     }
     for text in [
+        "Have the police arrested him?",
+        "Have the police called you?",
+    ] {
+        let hits = check(text);
+        assert!(
+            hits.iter().all(|m| m.rule.id != "AGREEMENT_QUESTION"),
+            "{text}: {hits:?}"
+        );
+    }
+    for text in [
         "There is a sports bar in our village.",
         "Here is a games room by the hall.",
         "Here is the goods train for Dover.",
@@ -331,6 +474,27 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
         );
     }
     for text in [
+        "The staff wanted leave after the meeting.",
+        "He wanted leave before the board meeting.",
+        "They wanted leave after the annual staff meeting.",
+        "They wanted leave before a meeting.",
+        "She wanted leave after the operation.",
+        "The employees wanted leave to attend the concert.",
+        "We wanted leave before the concert to see our family.",
+        "They wanted leave after the meeting ended.",
+        "His agreed stay with my parents was brief.",
+        "They refused work with the agency.",
+        "She refused travel with him.",
+        "He promised work with the farmer.",
+        "The agreed stay with us ends next week.",
+        "Our planned turn back to shore was delayed.",
+        "Her agreed turn back was too late.",
+        "A sharp turn back could be dangerous.",
+        "His planned return to the station was a surprise.",
+        "The larger maps we need include the nearby islands.",
+        "The road maps we need include the coast.",
+        "The annual reports we need include the following.",
+        "The reference books they need contain the answers.",
         "Why would love make them sad?",
         "How would hope help me?",
         "We need log in credentials.",

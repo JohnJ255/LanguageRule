@@ -1,0 +1,97 @@
+//! Context narrows a reading only when the local construction licenses it.
+use languagerule::{tokenize, Packs};
+use std::{env, path::Path};
+
+#[test]
+fn russian_governors_resolve_case_and_homographs_without_changing_the_dictionary() {
+    let data = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let root = Path::new(&data);
+    let packs = Packs::load(root, &root.join("languages"), Some("ru"), false).unwrap();
+    let ru = &packs.by_code("ru").unwrap().lexicon;
+    for (text, word, prefix, suffix) in [
+        ("Сестра посмотрела в окно.", "окно", "NN:Inanim:", ":V"),
+        ("Рядом с ним сидела кошка.", "ним", "PNN:", ":T:P3"),
+        ("Рядом с ней расцвели маки.", "ней", "PNN:", ":T:P3"),
+        ("Рядом с полем шумит лес.", "полем", "NN:Inanim:", ":T"),
+        ("Над полем летели птицы.", "полем", "NN:Inanim:", ":T"),
+        ("У школы ждут родители.", "школы", "NN:Inanim:", ":R"),
+        ("От жидкого мыла остался запах.", "мыла", "NN:Inanim:", ":R"),
+        (
+            "От белого душистого мыла остался запах.",
+            "мыла",
+            "NN:Inanim:",
+            ":R",
+        ),
+        ("Сестра решила снова печь хлеб.", "печь", "VB:INF:", ""),
+        ("Вместо острого жала виден шип.", "жала", "NN:Inanim:", ":R"),
+        ("Старики стали тише.", "стали", "VB:Past:", ":PL"),
+        ("Друзья стали играть.", "стали", "VB:Past:", ":PL"),
+        ("Бабушка решила печь хлеб.", "печь", "VB:INF:", ""),
+        ("Река начала течь быстрее.", "течь", "VB:INF:", ""),
+        ("Нам пришлось вести урок.", "вести", "VB:INF:", ""),
+        ("Ключ мог пропасть.", "пропасть", "VB:INF:", ""),
+        ("Сосед затопил печь.", "печь", "NN:Inanim:", ":V"),
+        ("Матрос заметил течь.", "течь", "NN:Inanim:", ":V"),
+        (
+            "Под ногами разверзлась пропасть.",
+            "пропасть",
+            "NN:Inanim:",
+            ":Nom",
+        ),
+    ] {
+        let ts = tokenize(ru, text);
+        let token = ts.iter().find(|t| t.raw == word).unwrap();
+        let raw = ru.analyze(word);
+        assert_eq!(token.original_readings(), raw, "{text}");
+        assert!(
+            !token.readings.is_empty() && token.readings.len() < raw.len(),
+            "{text}: {token:?}"
+        );
+        assert!(
+            token
+                .readings
+                .iter()
+                .all(|r| raw.contains(r) && r.pos.starts_with(prefix) && r.pos.ends_with(suffix)),
+            "{text}: {token:?}"
+        );
+    }
+    // Movement and location can license different cases. Keep both,
+    // but no longer treat the prepositional complement as a new subject.
+    for text in ["Они глядели на море.", "Сестра вышла в поле."] {
+        let ts = tokenize(ru, text);
+        let head = &ts[3];
+        assert!(head
+            .original_readings()
+            .iter()
+            .any(|r| r.pos.ends_with(":Nom")));
+        assert!(
+            head.readings.iter().any(|r| r.pos.ends_with(":P")),
+            "{text}"
+        );
+        assert!(
+            head.readings.iter().any(|r| r.pos.ends_with(":V")),
+            "{text}"
+        );
+        assert!(
+            head.readings.iter().all(|r| !r.pos.ends_with(":Nom")),
+            "{text}"
+        );
+    }
+    for (text, word) in [
+        ("С ней мы ушли домой.", "ней"),
+        ("Поля заросли травой.", "Поля"),
+        ("Вдали блестели крыши школы.", "школы"),
+        ("Ребята полем бегут.", "полем"),
+        ("Мы полем грядки.", "полем"),
+        ("Заказали листы стали.", "стали"),
+        ("Остались вести из дома.", "вести"),
+        ("Она любила печь.", "печь"),
+        ("Он мог.\n\nПропасть была глубока.", "Пропасть"),
+        ("Решили: печь нужна новая.", "печь"),
+        ("Рядом с ними море.", "море"),
+    ] {
+        let ts = tokenize(ru, text);
+        let token = ts.iter().find(|t| t.raw == word).unwrap();
+        assert_eq!(token.readings, ru.analyze(word), "{text}");
+    }
+}

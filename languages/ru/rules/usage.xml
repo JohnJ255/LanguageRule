@@ -79,6 +79,13 @@
       </pattern>
       <message>Проверьте написание частицы через дефис: <suggestion>\1-\2</suggestion>.</message>
     </rule>
+    <rule id="LR_RU_TAKI_PARTICLE">
+      <pattern>
+        <token regexp="yes" case_sensitive="yes">[Вв]сё|[Оо]пять|[Дд]овольно</token>
+        <token spacebefore="yes" case_sensitive="yes" postag="PARTICLE">таки</token>
+      </pattern>
+      <message>В этом сочетании частицу «таки» присоединяют через дефис: <suggestion>\1-\2</suggestion>.</message>
+    </rule>
     <rule id="LR_RU_COMPOUND_PREPOSITION">
       <pattern>
         <marker><token>из</token><token regexp="yes" spacebefore="yes">за|под</token></marker>

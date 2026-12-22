@@ -151,6 +151,8 @@ impl Filter {
                 replace: field("postagReplace").ok_or("filter tag")?.into(),
             },
             "ru.RussianPartialPosTagFilter"
+            | "ru.NoDisambiguationRussianPartialPosTagFilter"
+            | "en.NoDisambiguationEnglishPartialPosTagFilter"
                 if fields.iter().all(|(k, _)| {
                     matches!(
                         *k,
@@ -183,6 +185,50 @@ impl Filter {
             }
             _ => return Err("Java filter"),
         })
+    }
+
+    pub(super) fn partial_matches(&self, ts: &[Token], path: &[Capture], lex: &Lexicon) -> bool {
+        let Self::Partial {
+            index,
+            find,
+            pos,
+            prefix,
+            suffix,
+            two,
+            negate,
+        } = self
+        else {
+            return false;
+        };
+        let Some(token) = path
+            .get(*index)
+            .and_then(Option::as_ref)
+            .and_then(|range| ts.get(range.start))
+        else {
+            return false;
+        };
+        let Some(caps) = find.captures(&token.lower) else {
+            return false;
+        };
+        let Some(stem) = caps.get(1) else {
+            return false;
+        };
+        let second = if *two {
+            let Some(tail) = caps.get(2) else {
+                return false;
+            };
+            tail.as_str()
+        } else {
+            ""
+        };
+        let part = format!("{prefix}{}{second}{suffix}", stem.as_str());
+        let readings = lex.analyze(&part);
+        let matched = if readings.is_empty() {
+            pos.is_match("UNKNOWN")
+        } else {
+            readings.iter().any(|r| pos.is_match(&r.pos))
+        };
+        matched != *negate
     }
 
     pub(super) fn apply(
@@ -472,28 +518,7 @@ impl Filter {
                 }
                 *suggestions = vec![corrected];
             }
-            Self::Partial {
-                index,
-                find,
-                pos,
-                prefix,
-                suffix,
-                two,
-                negate,
-            } => {
-                let caps = find.captures(&token(index)?.lower)?;
-                let second = if *two { caps.get(2)?.as_str() } else { "" };
-                let part = format!("{prefix}{}{second}{suffix}", caps.get(1)?.as_str());
-                let readings = lex.analyze(&part);
-                let matched = if readings.is_empty() {
-                    pos.is_match("UNKNOWN")
-                } else {
-                    readings.iter().any(|r| pos.is_match(&r.pos))
-                };
-                if matched == *negate {
-                    return None;
-                }
-            }
+            Self::Partial { .. } => self.partial_matches(ts, path, lex).then_some(())?,
             Self::Weekday {
                 weekday,
                 day,

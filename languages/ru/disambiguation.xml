@@ -18,10 +18,83 @@
   </rule>
   <rule id="LR_RU_MATERIAL">
     <pattern>
-      <token regexp="yes">из|без|для|возле|около</token>
-      <token postag="ADJ:Posit:.*:R" postag_regexp="yes"/>
+      <token regexp="yes">из|без|для|возле|около|от|до|после|вместо|у</token>
+      <token postag="ADJ:Posit:.*:R" postag_regexp="yes" min="1" max="3"/>
       <marker><token postag="NN:Inanim:.*:R" postag_regexp="yes"/></marker>
     </pattern>
     <disambig action="filter" postag="NN:Inanim:.*:R"/>
+  </rule>
+  <!-- Keep both the goal and the location reading. A prepositional
+       complement is not an independent nominative subject. Leave the
+       difficult case of a masculine role noun with feminine agreement
+       alone until the role has been resolved. -->
+  <rule id="LR_RU_LOCATION_OR_GOAL">
+    <pattern>
+      <or>
+        <token postag="VB:.*" postag_regexp="yes"><exception postag="VB:Past:.*:Fem" postag_regexp="yes"/></token>
+        <token postag="VB:Past:.*:Fem" postag_regexp="yes"><exception scope="previous" postag="NN:Anim:Masc:Sin:Nom"/></token>
+      </or>
+      <token regexp="yes" postag="PREP">в|во|на</token>
+      <marker>
+        <token regexp="yes" case_sensitive="yes" postag="NN:(Anim|Inanim):.*:(V|P|2P)" postag_regexp="yes">[а-яё]+<exception postag="(ADJ|VB):.*" postag_regexp="yes"/></token>
+      </marker>
+    </pattern>
+    <disambig action="filter" postag="NN:(Anim|Inanim):.*:(V|P|2P)"/>
+  </rule>
+  <rule id="LR_RU_NEAR_INSTRUMENTAL">
+    <pattern>
+      <token postag="ADV">рядом</token>
+      <token postag="PREP" regexp="yes">с|со</token>
+      <marker><token postag="PNN:.*:T:P[123]|NN:(Anim|Inanim):.*:T" postag_regexp="yes"><exception postag="ADJ:.*" postag_regexp="yes"/></token></marker>
+    </pattern>
+    <disambig action="filter" postag="PNN:.*:T:P[123]|NN:(Anim|Inanim):.*:T"/>
+  </rule>
+  <rule id="LR_RU_POSITION_INSTRUMENTAL">
+    <pattern>
+      <token postag="PREP" regexp="yes">над|перед|передо|между</token>
+      <marker><token regexp="yes" case_sensitive="yes" postag="NN:(Anim|Inanim):.*:T" postag_regexp="yes">[а-яё]+<exception postag="ADJ:.*" postag_regexp="yes"/></token></marker>
+    </pattern>
+    <disambig action="filter" postag="NN:(Anim|Inanim):.*:T"/>
+  </rule>
+  <rule id="LR_RU_GENITIVE_AFTER_U">
+    <pattern>
+      <token postag="PREP">у</token>
+      <marker><token regexp="yes" case_sensitive="yes" postag="NN:(Anim|Inanim):.*:(R|2R)" postag_regexp="yes">[а-яё]+<exception postag="ADJ:.*" postag_regexp="yes"/></token></marker>
+    </pattern>
+    <disambig action="filter" postag="NN:(Anim|Inanim):.*:(R|2R)"/>
+  </rule>
+  <!-- Avoid "листы стали": require an animate plural subject and a
+       predicate complement before preferring the auxiliary. -->
+  <rule id="LR_RU_AUXILIARY_CHANGE">
+    <pattern>
+      <token postag="NN:Anim:.*:PL:Nom" postag_regexp="yes"/>
+      <marker><token postag="VB:Past:.*:PL" postag_regexp="yes">стали</token></marker>
+      <token postag="VB:INF:.*|ADJ:Comp|ADJ:Short:PL|ADJ:Posit:PL:T" postag_regexp="yes"/>
+    </pattern>
+    <disambig action="filter" postag="VB:Past:.*:PL"/>
+  </rule>
+  <!-- Infinitive / noun homographs: resolve by governor, never by the
+       surface form alone. Ambiguous verbs like "любить" remain open. -->
+  <rule id="LR_RU_GOVERNED_INFINITIVE">
+    <pattern>
+      <token inflected="yes" regexp="yes" postag="VB:(Real|Past|Fut):.*" postag_regexp="yes">мочь|смочь|уметь|суметь|пытаться|попытаться|стараться|постараться|решить|прийтись|удаться|начать|начинать|перестать|переставать|приняться|намереваться<exception scope="previous" postag="PREP"/></token>
+      <token min="0" max="2" regexp="yes">снова|быстро|медленно|лучше|сразу|теперь|опять|самостоятельно</token>
+      <marker><and><token postag="VB:INF:.*" postag_regexp="yes"/><token postag="NN:Inanim:.*" postag_regexp="yes"/></and></marker>
+    </pattern>
+    <disambig action="filter" postag="VB:INF:.*"/>
+  </rule>
+  <rule id="LR_RU_GOVERNED_OBJECT">
+    <pattern>
+      <token inflected="yes" regexp="yes" postag="VB:(Past|Real|Fut):TRANS:.*" postag_regexp="yes">растопить|затопить|разжечь|погасить|починить|закрыть|обнаружить|заметить|устранить|нагреть|почистить|получить|принести|покрасить</token>
+      <marker><and><token postag="VB:INF:.*" postag_regexp="yes"/><token postag="NN:Inanim:.*:V" postag_regexp="yes"/></and></marker>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:.*:V"/>
+  </rule>
+  <rule id="LR_RU_POSTPOSED_FEMININE">
+    <pattern>
+      <token inflected="yes" regexp="yes" postag="VB:Past:INTR:.*:Fem" postag_regexp="yes">открыться|образоваться|появиться|обнаружиться|показаться|возникнуть|разверзнуться</token>
+      <marker><and><token postag="VB:INF:.*" postag_regexp="yes"/><token postag="NN:Inanim:Fem:Sin:Nom"/></and></marker>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:Fem:Sin:Nom"/>
   </rule>
 </rules>

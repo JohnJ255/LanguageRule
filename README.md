@@ -22,7 +22,7 @@ Rust version of LanguageTool
   Результат всегда содержит `parity: false`. Не применяйте исправления автоматически.
 
 [Контракт HTTP](docs/http.md) · [Пакеты](languages/README.md) ·
-[Разработка и тесты](CONTRIBUTING.md) · [Качество и ресурсы](docs/context.md) · [Покрытие](docs/coverage.md) ·
+[Разработка и тесты](CONTRIBUTING.md) · [Качество и ресурсы](docs/disambiguation.md) · [Покрытие](docs/coverage.md) ·
 [Происхождение и ограничения](PROVENANCE.md) · [Проверка исходников](docs/release.md)
 
 ## Встроить в программу без сервера
@@ -149,19 +149,23 @@ python3 -B tests/prose.py --corpus preview --min-fixes 24 --min-first 24 --max-a
 python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --max-alerts 1 --details
 python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
 python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
-python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 27 --min-first 26 --details
+python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
+python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 27 --min-first 27 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
-Первые девять наборов пар проверяются как регрессии. Для `holdout` учитывается
+Первые десять наборов пар проверяются как регрессии. Для `holdout` учитывается
 рекомендация `cafe` → `café`, для `preview` — замечание о запятой после
 вводного оборота в английском. В `acceptance` исправлены 32 ошибки из 32,
 на контрольных фразах осталась одна рекомендация о запятой.
 В `field` восстановлены 48 из 48 предложений, на контрольных фразах остались
 два прежних замечания. На `frontier` исправлены 60 из 60 фраз,
-59 первым вариантом. На новой выборке `bridge` — 55 из 64, из них 54 первым
-вариантом, без замечаний на исправленных фразах. Это не оценка точности на
-произвольных текстах. См. [контекстный анализ и измерения](docs/context.md)
+59 первым вариантом. В `bridge` — 64 из 64, из них 63 первым вариантом.
+На новой выборке `crossing` — 57 из 64, из них 56 первым вариантом.
+На исправленных фразах обоих наборов замечаний нет. Это не оценка точности на
+произвольных текстах. В обычном профиле действуют 11 собственных контекстных
+правил на язык. Проверка внешних XML выполняется отдельно, без установки.
+См. [контекстный анализ и измерения](docs/disambiguation.md)
 и [первое сравнение с LanguageTool](docs/parity.md).
 
 Дополнительно можно сравнить два уже запущенных локальных сервиса:

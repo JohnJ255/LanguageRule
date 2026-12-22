@@ -59,6 +59,63 @@ fn inverted_subject(left: &[Token], control: &mut Token) -> bool {
     true
 }
 
+// A contact relative ends before the matrix predicate:
+// "The maps [we need] cover the coast." The early object heuristic can
+// select VB in front of an article. Recover VBP only with an independent
+// plural subject and a predicate that describes the contents of that NP.
+fn contact_relative(
+    left: &[Token],
+    control: &mut Token,
+    predicate: &mut Token,
+    tail: &[Token],
+) -> bool {
+    let [prefix @ .., head, pronoun] = left else {
+        return false;
+    };
+    if pronoun.first
+        || !pronoun.has("PRP_S")
+        || !head.has("NNS")
+        || head.first
+        || !matches!(
+            control.lower.as_str(),
+            "need" | "want" | "needs" | "wants" | "needed" | "wanted"
+        )
+        || !matches!(
+            predicate.lower.as_str(),
+            "include" | "contain" | "cover" | "list" | "show" | "describe" | "provide" | "require"
+        )
+        || predicate.last
+        || !tail.first().is_some_and(|t| t.has("DT") || t.has("PRP$"))
+    {
+        return false;
+    }
+    // A leading PP ("For the slides we need ...") or time adjunct
+    // ("These days we need ...") need not supply a subject at all.
+    let anchored = prefix
+        .iter()
+        .rev()
+        .take(3)
+        .find(|t| t.first || !(t.has("JJ") || t.has("NN")));
+    if !anchored.is_some_and(|t| t.first && (t.lower == "the" || t.has("PRP$"))) {
+        return false;
+    }
+    let Some(finite) = predicate
+        .original_readings()
+        .iter()
+        .find(|r| r.pos == "VBP")
+        .cloned()
+    else {
+        return false;
+    };
+    if predicate.has("VBP") {
+        predicate.prefer(|tag| tag == "VBP");
+    } else {
+        predicate.readings = vec![finite];
+    }
+    control.prefer(|tag| matches!(tag, "VBP" | "VBZ" | "VBD"));
+    true
+}
+
 // "log in details" can be a nominal compound, unlike "log in tomorrow"
 // or "log in to the portal". Don't force a verb over this reading.
 fn nominal_particle(bare: &Token, tail: &[Token]) -> bool {
@@ -92,6 +149,7 @@ pub(super) fn disambiguate(tokens: &mut [Token]) {
             || !bare.readings.iter().any(|r| r.pos == "VB")
             || !governor(control, left.last())
             || inverted_subject(left, control)
+            || contact_relative(left, control, bare, tail)
             || !bare.last && nominal_particle(bare, tail)
         {
             continue;

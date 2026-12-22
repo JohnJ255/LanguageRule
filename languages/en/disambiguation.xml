@@ -1,5 +1,76 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rules>
+  <!-- In a statement "may" licenses the base form; a capitalised month
+       or a name does not. Do not turn an inverted subject into a verb. -->
+  <rule id="LR_EN_MAY_COMPLEMENT">
+    <pattern>
+      <!-- Degree modifiers and interrogatives can also have noun senses.
+           In a quantity question or comparison, may can be a typo for many. -->
+      <token postag="PRP_S.*|NN.*" postag_regexp="yes">
+        <exception postag="RB.*|WRB" postag_regexp="yes"/>
+        <exception inflected="yes">be</exception>
+      </token>
+      <token case_sensitive="yes" postag="MD">may</token>
+      <token min="0" max="2" regexp="yes">not|also|well|still|even|soon</token>
+      <marker><token postag="VB"/></marker>
+    </pattern>
+    <disambig action="filter" postag="VB"/>
+  </rule>
+  <!-- A plural noun at the end of a compound can look like a finite
+       verb. A contact relative and a matrix predicate confirm its role. -->
+  <rule id="LR_EN_CONTACT_HEAD">
+    <pattern>
+      <token postag="DT|PRP[$].*" postag_regexp="yes"/>
+      <token postag="NN.*|JJ.*" postag_regexp="yes" min="0" max="2"/>
+      <marker><token postag="NNS"/></marker>
+      <token postag="PRP_S.*" postag_regexp="yes"/>
+      <token inflected="yes" regexp="yes">need|want</token>
+      <token postag="VBP"><exception postag="VB"/></token>
+    </pattern>
+    <disambig action="filter" postag="NNS"/>
+  </rule>
+  <!-- Prefer a singular head over a count-neutral plural immediately
+       before a predicate, not in nominal compounds such as "a sports car". -->
+  <rule id="LR_EN_SINGULAR_HEAD">
+    <pattern>
+      <token regexp="yes">a|an</token>
+      <token postag="JJ.*" postag_regexp="yes" min="0" max="2"/>
+      <marker><and><token postag="NN|NN:UN" postag_regexp="yes"/><token postag="NNS"/></and></marker>
+      <token postag="VBD|VBZ" postag_regexp="yes"><exception postag="NNS"/></token>
+    </pattern>
+    <disambig action="filter" postag="NN|NN:UN"/>
+  </rule>
+  <!-- A short possessive or definite NP followed by an independent
+       past-tense predicate. Exclude prenominal modifiers before a noun. -->
+  <rule id="LR_EN_FINITE_AFTER_HEAD">
+    <pattern>
+      <token regexp="yes">the|my|your|his|her|our|their|its</token>
+      <!-- A past participle can follow a plural subject in an inverted
+           perfect, or an adverb in a predicative adjective phrase. -->
+      <marker><token postag="NN|NN:UN|NN:U" postag_regexp="yes">
+        <exception postag="NNP?S|RB.*" postag_regexp="yes"/>
+      </token></marker>
+      <token postag="VBD"><exception postag="NN.*" postag_regexp="yes"/></token>
+      <token postag="IN|PCT|PRP_O.*" postag_regexp="yes"/>
+    </pattern>
+    <disambig action="filter" postag="NN|NN:UN|NN:U"/>
+  </rule>
+  <rule id="LR_EN_COMPANION_PREPOSITION">
+    <pattern>
+      <token inflected="yes" regexp="yes">stay|remain|live|sit|travel|wait|stand</token>
+      <marker><token postag="IN">with</token></marker>
+      <token postag="PRP_O.*|PRP[$].*|DT|NN.*" postag_regexp="yes"/>
+    </pattern>
+    <disambig action="filter" postag="IN"/>
+  </rule>
+  <rule id="LR_EN_DIRECTIONAL_ADVERB">
+    <pattern>
+      <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">turn|go|come|head|walk|drive|move</token>
+      <marker><token postag="RB" regexp="yes">back|away|around</token></marker>
+      <token postag="PCT"/>
+    </pattern>
+    <disambig action="filter" postag="RB"/>
+  </rule>
   <rule id="LR_EN_MODAL_RELATIVE">
     <pattern>
       <token>all</token>
@@ -15,6 +86,7 @@
       <token>what</token>
       <token postag="PRP_S.*" postag_regexp="yes"/>
       <token inflected="yes">want</token>
+      <token min="0">,</token>
       <marker><token>please</token></marker>
       <token postag="VB"/>
     </pattern>

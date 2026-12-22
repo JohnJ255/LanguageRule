@@ -7,6 +7,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
+from xml.etree import ElementTree
 
 
 def docker(*args):
@@ -45,7 +47,18 @@ def test(partial, independent=False):
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(.2)
-        assert not request(0, "/coverage")["parity"]
+        coverage = request(0, "/coverage")
+        assert not coverage["parity"]
+        if partial:
+            for language in languages:
+                code = language["code"]
+                if independent:
+                    expected = 0
+                else:
+                    source = Path(__file__).resolve().parents[1] / "languages" / code / "disambiguation.xml"
+                    expected = len(ElementTree.parse(source).findall(".//rule"))
+                    assert expected > 0
+                assert coverage[code]["context_rules"] == expected, coverage
         if partial:
             locale = languages[0]["longCode"]
             prefix = b"language=" + locale.encode() + b"&text="

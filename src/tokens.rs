@@ -19,6 +19,8 @@ pub struct Token<'a> {
     pub first: bool,
     pub last: bool,
     pub chunks: Vec<&'static str>,
+    /// Only spelling of this token, never grammar or the entire sentence.
+    pub ignore_spelling: bool,
     original: Option<Vec<Reading>>,
 }
 
@@ -44,7 +46,10 @@ impl<'a> Token<'a> {
             .filter(|r| keep(&r.pos))
             .cloned()
             .collect();
-        if !subset.is_empty() && subset.len() < self.readings.len() {
+        self.set_readings(subset);
+    }
+    pub(crate) fn set_readings(&mut self, subset: Vec<Reading>) {
+        if !subset.is_empty() && subset != self.readings {
             // More than one contextual pass may narrow the same token.
             let previous = std::mem::replace(&mut self.readings, subset);
             self.original.get_or_insert(previous);
@@ -52,11 +57,46 @@ impl<'a> Token<'a> {
     }
 }
 
+/// Tokenize with context. On exhaustion of the context budget, returns
+/// native-only analysis. Use [`try_tokenize`] to distinguish this case.
 pub fn tokenize<'a>(lex: &Lexicon, text: &'a str) -> Vec<Token<'a>> {
+    try_tokenize(lex, text).unwrap_or_else(|_| native_tokens(lex, text, true, true))
+}
+
+/// Same as [`tokenize`], but return an error instead of falling back
+/// when the trusted pack exceeds its per-request pattern work budget.
+pub fn try_tokenize<'a>(lex: &Lexicon, text: &'a str) -> Result<Vec<Token<'a>>, &'static str> {
     segments(lex, text, true)
 }
 
-pub(crate) fn segments<'a>(lex: &Lexicon, text: &'a str, split: bool) -> Vec<Token<'a>> {
+pub(crate) fn segments<'a>(
+    lex: &Lexicon,
+    text: &'a str,
+    split: bool,
+) -> Result<Vec<Token<'a>>, &'static str> {
+    let mut result = native_tokens(
+        lex,
+        text,
+        split,
+        lex.context.is_empty() || lex.context.needs_chunks(),
+    );
+    if !lex.context.is_empty() {
+        lex.context.apply(lex, &mut result)?;
+        for token in &mut result {
+            token.chunks.clear();
+        }
+        chunks(&mut result, lex.lang);
+        groups::annotate(&mut result, lex.lang);
+    }
+    Ok(result)
+}
+
+fn native_tokens<'a>(
+    lex: &Lexicon,
+    text: &'a str,
+    split: bool,
+    with_chunks: bool,
+) -> Vec<Token<'a>> {
     static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
         // A dot in a domain must not create a sentence whose subject
         // looks like a pronoun (e.g. the suffix ".it"). Keep trailing
@@ -590,9 +630,10 @@ pub(crate) fn segments<'a>(lex: &Lexicon, text: &'a str, split: bool) -> Vec<Tok
         control::disambiguate(&mut result);
         subjects::disambiguate(&mut result);
     }
-    lex.context.apply(&mut result);
-    chunks(&mut result, lex.lang);
-    groups::annotate(&mut result, lex.lang);
+    if with_chunks {
+        chunks(&mut result, lex.lang);
+        groups::annotate(&mut result, lex.lang);
+    }
     result
 }
 

@@ -2,7 +2,7 @@ mod resolve;
 
 use crate::{
     morphology::title,
-    tokens::{tokenize, Token},
+    tokens::{try_tokenize, Token},
     valid_word, Grammar, Language, Lexicon, Speller,
 };
 use regex::{Captures, Regex};
@@ -225,7 +225,7 @@ impl Checker {
         if text.encode_utf16().count() > 20000 {
             return Err("text too long");
         }
-        let mut tokens = crate::tokens::anchored(tokenize(&self.lexicon, text));
+        let mut tokens = crate::tokens::anchored(try_tokenize(&self.lexicon, text)?);
         let mut out = vec![];
         let ru = self.lexicon.lang == Language::Russian;
         // Ambiguous е/ё can change case or part of speech. Protect such
@@ -267,7 +267,7 @@ impl Checker {
                 .any(|t| t.lower.starts_with(['\'', '’']) || t.lower == "n't")
         {
             // Spelling checks a whole word, even when grammar needs clitics.
-            tokens = crate::tokens::segments(&self.lexicon, text, false);
+            tokens = crate::tokens::segments(&self.lexicon, text, false)?;
         } else {
             tokens.retain(|t| !t.raw.is_empty());
         }
@@ -622,7 +622,8 @@ impl Checker {
                     }
                 }
             }
-            if self.speller.accepts(&w)
+            if t.ignore_spelling
+                || self.speller.accepts(&w)
                 || (ru
                     && t.lower
                         .strip_prefix("пол")

@@ -42,6 +42,14 @@ RUN --network=none --mount=type=cache,id=proof-build,sharing=locked,target=/buil
     cargo build --release --frozen --example replay && install -m755 target/release/examples/replay /usr/local/bin/
 ENTRYPOINT ["replay"]
 
+FROM build AS context-audit
+COPY --from=data /data /data
+COPY examples examples
+RUN --network=none --mount=type=cache,id=proof-build,sharing=locked,target=/build/target \
+    cargo build --release --frozen --example context_audit && install -m755 target/release/examples/context_audit /usr/local/bin/
+USER 65534:65534
+ENTRYPOINT ["context_audit"]
+
 FROM debian:bookworm-slim AS runtime
 COPY --from=build /usr/local/bin/languagerule /usr/local/bin/
 COPY --from=data /data /data

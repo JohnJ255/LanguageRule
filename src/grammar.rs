@@ -30,6 +30,7 @@ enum Test {
     Literal(String, bool),
     Regex(Arc<Regex>),
     Unless(Arc<Regex>, Box<Test>),
+    Either(Box<Test>, Box<Test>),
 }
 
 impl Test {
@@ -60,6 +61,20 @@ impl Test {
             }
         }
         let text = normalized.as_str();
+        // A literal first branch can precede an anchored exclusion.
+        // Split only at a proven top-level alternation; never reinterpret
+        // escaped bars, grouping or nested regexes as separate branches.
+        if let Some((head, tail)) = text.split_once('|') {
+            if tail.starts_with("^(?!")
+                && !head.is_empty()
+                && head.chars().all(|c| c.is_alphanumeric() || c == '_')
+            {
+                return Ok(Self::Either(
+                    Box::new(Self::parse(head, false, sensitive, cache)?),
+                    Box::new(Self::parse(tail, true, sensitive, cache)?),
+                ));
+            }
+        }
         // A single anchored negative prefix assertion can be evaluated as
         // two regular languages, without a backtracking regex engine.
         if let Some(rest) = text
@@ -120,6 +135,7 @@ impl Test {
             }
             Self::Regex(r) => r.is_match(s),
             Self::Unless(prefix, main) => !prefix.is_match(s) && main.matches(s, lower),
+            Self::Either(a, b) => a.matches(s, lower) || b.matches(s, lower),
         }
     }
 }
@@ -145,6 +161,7 @@ struct Predicate {
     anchor: bool,
     reference: Option<(usize, String, bool, bool, bool)>,
     inflected: bool,
+    lexical_context: bool,
     negate: bool,
     negate_tag: bool,
     exception: bool,
@@ -244,6 +261,7 @@ impl Predicate {
             anchor: pos.contains("SENT_START") && !yes(n, "negate_pos"),
             chunk,
             inflected: yes(n, "inflected"),
+            lexical_context: false,
             negate: yes(n, "negate"),
             negate_tag: yes(n, "negate_pos"),
             space: n.attribute("spacebefore").map(|s| s == "yes"),
@@ -287,6 +305,14 @@ impl Predicate {
             } else {
                 equal(source.raw)
             }
+        } else if self.lexical_context && self.inflected && !readings.is_empty() {
+            // Context rules inspect individual interpretations. Do not
+            // join the lemma of a noun to the tag of a homonymous verb,
+            // or treat the surface of an inflection as another lemma.
+            readings.iter().any(|r| {
+                self.word.matches(&r.lemma, None)
+                    && (self.negate || self.negate_tag || self.tag.matches(&r.pos, None))
+            })
         } else {
             self.word.matches(t.raw, Some(&t.lower))
                 || self.inflected && readings.iter().any(|r| self.word.matches(&r.lemma, None))
@@ -349,6 +375,27 @@ impl Unify {
         raw: bool,
         budget: &mut usize,
     ) -> Result<bool> {
+        Ok(!self.shared(ts, path, raw, budget)?.is_empty() != self.negate)
+    }
+
+    fn masks(&self, pos: &str) -> Vec<u64> {
+        self.features
+            .iter()
+            .map(|feature| {
+                feature.iter().enumerate().fold(0u64, |bits, (i, t)| {
+                    bits | (u64::from(t.matches(pos, None)) << i)
+                })
+            })
+            .collect()
+    }
+
+    fn shared(
+        &self,
+        ts: &[Token],
+        path: &[Capture],
+        raw: bool,
+        budget: &mut usize,
+    ) -> Result<Vec<Vec<u64>>> {
         let mut shared: Vec<Vec<u64>> = vec![];
         let mut seen = false;
         for &i in &self.positions {
@@ -360,15 +407,7 @@ impl Unify {
                 } else {
                     &tok.readings
                 } {
-                    let masks: Vec<_> = self
-                        .features
-                        .iter()
-                        .map(|feature| {
-                            feature.iter().enumerate().fold(0u64, |bits, (i, t)| {
-                                bits | (u64::from(t.matches(&r.pos, None)) << i)
-                            })
-                        })
-                        .collect();
+                    let masks = self.masks(&r.pos);
                     if masks.contains(&0) {
                         continue;
                     }
@@ -385,13 +424,13 @@ impl Unify {
                     }
                 }
                 if next.is_empty() {
-                    return Ok(self.negate);
+                    return Ok(vec![]);
                 }
                 shared = next;
                 seen = true;
             }
         }
-        Ok(seen != self.negate)
+        Ok(shared)
     }
 }
 
