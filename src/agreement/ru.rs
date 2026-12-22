@@ -359,6 +359,110 @@ pub(super) fn named_past(
     )
 }
 
+// For одеть/надеть, require the garment itself as direct object. Never
+// look past a wearer ("одела сына в шапку") or a preposition, or turn a
+// capitalised character name into a piece of clothing.
+pub(super) fn garment(verb: &Token, tail: &[Token], lex: &Lexicon) -> Option<(String, usize)> {
+    if !verb.lower.starts_with("оде") {
+        return None;
+    }
+    const CLOTHING: &[&str] = &[
+        "шапка",
+        "шапочка",
+        "шляпа",
+        "кепка",
+        "шлем",
+        "берет",
+        "капюшон",
+        "шарф",
+        "платок",
+        "варежка",
+        "рукавица",
+        "перчатка",
+        "свитер",
+        "пуловер",
+        "кофта",
+        "жилет",
+        "пиджак",
+        "куртка",
+        "плащ",
+        "шуба",
+        "дублёнка",
+        "костюм",
+        "платье",
+        "рубашка",
+        "майка",
+        "футболка",
+        "блузка",
+        "галстук",
+        "юбка",
+        "брюки",
+        "шорты",
+        "джинсы",
+        "сапог",
+        "ботинок",
+        "туфля",
+        "кроссовок",
+        "носок",
+        "чулок",
+        "очки",
+    ];
+    let n = tail
+        .iter()
+        .take(2)
+        .take_while(|t| t.has("ADJ:Posit:") || t.has("ADJ:MPR:"))
+        .count();
+    let noun = tail.get(n)?;
+    if tail[..=n]
+        .iter()
+        .any(|t| !t.space || !t.raw.starts_with(char::is_lowercase))
+    {
+        return None;
+    }
+    if !noun.readings.iter().any(|r| {
+        if !r.pos.starts_with("NN:Inanim:")
+            || !r.pos.ends_with(":V")
+            || !CLOTHING.contains(&r.lemma.as_str())
+        {
+            return false;
+        }
+        let target = if r.pos.ends_with(":PL:V") {
+            Some("PL")
+        } else {
+            r.pos.split(':').nth(2)
+        };
+        tail[..n].iter().all(|a| {
+            a.readings.iter().any(|adj| {
+                (adj.pos.starts_with("ADJ:Posit:") || adj.pos.starts_with("ADJ:MPR:"))
+                    && adj.pos.ends_with(":V")
+                    && adj.pos.split(':').nth(2) == target
+            })
+        })
+    }) {
+        return None;
+    }
+    let forms = verb
+        .readings
+        .iter()
+        .filter(|r| r.pos.starts_with("VB:"))
+        .filter_map(|r| {
+            let lemma = match r.lemma.as_str() {
+                "одеть" => "надеть",
+                "одевать" => "надевать",
+                _ => return None,
+            };
+            Some(lex.generate(lemma, |p| p == r.pos))
+        })
+        .flatten();
+    let form = unique(forms)?;
+    let form = if verb.raw.starts_with(char::is_uppercase) {
+        super::title(&form)
+    } else {
+        form
+    };
+    Some((form, noun.end))
+}
+
 // If the governor can also be a noun, require positive evidence for a
 // transitive predicate. A nominative subject has to agree with *that*
 // past-tense reading, not just with any analysis of the same word.
@@ -656,13 +760,38 @@ pub(super) fn literal_popalo(right: &[Token]) -> bool {
     }
 }
 
+// An indirect question may have no finite predicate ("куда мне идти").
+// Keep the infinitive adjacent apart from a dative experiencer, rather
+// than scanning ahead past idioms like "что угодно" or "как следует".
+fn infinitive_question(conj: &Token, tail: &[Token]) -> bool {
+    if !matches!(
+        conj.lower.as_str(),
+        "что" | "где" | "куда" | "откуда" | "когда" | "зачем" | "как"
+    ) {
+        return false;
+    }
+    let tail = match tail {
+        [pronoun, rest @ ..]
+            if pronoun
+                .readings
+                .iter()
+                .any(|r| r.pos.starts_with("PNN:") && r.pos.contains(":D:")) =>
+        {
+            rest
+        }
+        _ => tail,
+    };
+    tail.first()
+        .is_some_and(|t| t.has("VB:INF:") && !(conj.lower == "как" && t.lower == "есть"))
+}
+
 pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
     let (Some(head), [conj, tail @ ..]) = (left.last(), right) else {
         return false;
     };
     match conj.lower.as_str() {
         "чтобы" | "чтоб" => return purpose(left, tail),
-        "как" if head.lower == "том" => {}
+        "как" => {}
         "что" | "почему" | "отчего" | "где" | "куда" | "откуда" | "зачем" | "когда" =>
             {}
         _ => return false,
@@ -676,7 +805,9 @@ pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
     if tail.first().is_some_and(|t| t.lower == "попало") && !literal_popalo(right) {
         return false;
     }
-    if conj.lower == "как"
+    let question = infinitive_question(conj, tail);
+    if !question
+        && conj.lower == "как"
         && (!correlative
             || tail.first().is_some_and(|t| {
                 matches!(
@@ -693,41 +824,45 @@ pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
     {
         return false;
     }
+    let verb = head.readings.iter().any(|r| {
+        r.pos.starts_with("VB:")
+            && (!r.pos.starts_with("VB:INF:") || controlled_infinitive(left))
+            && matches!(
+                r.lemma.as_str(),
+                "сказать"
+                    | "сообщить"
+                    | "думать"
+                    | "подумать"
+                    | "знать"
+                    | "узнать"
+                    | "понять"
+                    | "понимать"
+                    | "спрашивать"
+                    | "спросить"
+                    | "решить"
+                    | "увидеть"
+                    | "чувствовать"
+                    | "почувствовать"
+                    | "казаться"
+                    | "считать"
+                    | "помнить"
+                    | "вспомнить"
+                    | "вспоминать"
+                    | "забыть"
+                    | "передать"
+                    | "признаться"
+                    | "предположить"
+                    | "объяснить"
+                    | "надеяться"
+                    | "заметить"
+                    | "услышать"
+            )
+    });
+    if verb && question {
+        return true;
+    }
     let governs = correlative
-        || head.readings.iter().any(|r| {
-            r.pos.starts_with("VB:")
-                && (!r.pos.starts_with("VB:INF:") || controlled_infinitive(left))
-                && matches!(
-                    r.lemma.as_str(),
-                    "сказать"
-                        | "сообщить"
-                        | "думать"
-                        | "подумать"
-                        | "знать"
-                        | "узнать"
-                        | "понять"
-                        | "понимать"
-                        | "спрашивать"
-                        | "спросить"
-                        | "решить"
-                        | "увидеть"
-                        | "чувствовать"
-                        | "почувствовать"
-                        | "казаться"
-                        | "считать"
-                        | "помнить"
-                        | "вспомнить"
-                        | "вспоминать"
-                        | "забыть"
-                        | "передать"
-                        | "признаться"
-                        | "предположить"
-                        | "объяснить"
-                        | "надеяться"
-                        | "заметить"
-                        | "услышать"
-                )
-        })
+        || verb
         || conj.lower == "где"
             && head.readings.iter().any(|r| {
                 r.pos.starts_with("NN:")

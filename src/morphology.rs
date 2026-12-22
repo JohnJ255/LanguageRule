@@ -134,6 +134,7 @@ fn changes(root: &Path, name: &str) -> io::Result<Changes> {
 pub struct Lexicon {
     /// Адаптер, выбранный при загрузке.
     pub lang: Language,
+    pub(crate) context: crate::grammar::disambiguation::Rules,
     analysis: Option<Fsa>,
     synthesis: Option<Fsa>,
     reverse: HashMap<String, Vec<(String, String)>>,
@@ -205,6 +206,7 @@ impl Lexicon {
         }
         Ok(Self {
             lang: Language::Text,
+            context: Default::default(),
             added,
             reverse,
             analysis: None,
@@ -216,6 +218,17 @@ impl Lexicon {
 
     pub(crate) fn words(&self) -> impl Iterator<Item = &String> {
         self.added.keys()
+    }
+
+    /// Заменяет контекстные правила для [`crate::tokenize`]. Словарные
+    /// ответы [`Self::analyze`] и [`Self::forms`] не меняются.
+    ///
+    /// # Ошибки
+    ///
+    /// Неверный документ, неподдерживаемая конструкция или повторный ID.
+    pub fn with_disambiguation(mut self, xml: &str) -> io::Result<Self> {
+        self.context = crate::grammar::disambiguation::Rules::parse(xml)?;
+        Ok(self)
     }
 
     /// Загружает морфологию из подкаталога `ru` или `en` доверенного
@@ -234,6 +247,7 @@ impl Lexicon {
         };
         Ok(Self {
             lang,
+            context: Default::default(),
             analysis: Some(Fsa::open(&dir.join(format!("{name}.dict")))?),
             synthesis: Some(Fsa::open(&dir.join(format!("{name}_synth.dict")))?),
             reverse: HashMap::new(),

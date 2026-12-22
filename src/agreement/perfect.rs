@@ -1,6 +1,6 @@
 //! Past tense / participle homographs that can escape the XML check.
 //! Keep dictionary readings intact: they are also used in other registers.
-use super::{emit, exact, unique, Finding, Lexicon, Token};
+use super::{emit, unique, Finding, Lexicon, Token};
 
 const ID: &str = "HAVE_PART_AGREEMENT";
 
@@ -9,7 +9,7 @@ fn participle(verb: &Token, lex: &Lexicon) -> Option<String> {
     // A different VBN is NOT sufficient evidence in general (got/gotten).
     // Limit this to a small class with three distinct standard forms.
     let lemma = unique(
-        verb.readings
+        verb.original_readings()
             .iter()
             .filter(|r| r.pos == "VBD")
             .map(|r| r.lemma.clone()),
@@ -169,9 +169,15 @@ pub(super) fn check(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
         let [verb, tail @ ..] = rest else {
             continue;
         };
-        if !exact(verb, "VBD")
+        // Context selects the expected participle, not necessarily a
+        // standard spelling. The dictionary also tags some past forms
+        // as VBN, so inspect the original VBD evidence and noun guard.
+        if !verb.has("VBD") && !verb.has("VBN")
             || !verb.raw.starts_with(char::is_lowercase)
-            || verb.has("NN")
+            || verb
+                .original_readings()
+                .iter()
+                .any(|r| r.pos.starts_with("NN"))
                 && !tail
                     .first()
                     .is_some_and(|t| t.has("DT") || t.has("PRP$") || t.has("PRP_O"))

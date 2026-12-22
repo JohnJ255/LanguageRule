@@ -4,6 +4,8 @@ use crate::{Language, Lexicon, Reading};
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
+mod control;
+mod groups;
 mod subjects;
 
 #[derive(Debug, Default)]
@@ -35,7 +37,7 @@ impl<'a> Token<'a> {
     pub(crate) fn has(&self, prefix: &str) -> bool {
         self.readings.iter().any(|r| r.pos.starts_with(prefix))
     }
-    fn prefer(&mut self, keep: impl Fn(&str) -> bool) {
+    pub(crate) fn prefer(&mut self, keep: impl Fn(&str) -> bool) {
         let subset: Vec<_> = self
             .readings
             .iter()
@@ -585,9 +587,12 @@ pub(crate) fn segments<'a>(lex: &Lexicon, text: &'a str, split: bool) -> Vec<Tok
         }
     }
     if lex.lang == Language::English {
+        control::disambiguate(&mut result);
         subjects::disambiguate(&mut result);
     }
+    lex.context.apply(&mut result);
     chunks(&mut result, lex.lang);
+    groups::annotate(&mut result, lex.lang);
     result
 }
 

@@ -279,14 +279,17 @@ fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
         _ => (None, tail),
     };
     let (adj, rest) = match tail {
-        // A plural modifier can itself be a noun ("старые"). Require
-        // agreement with a separate nominative head in that case.
+        // A modifier can also be a noun or surname ("старые", "чёрная").
+        // Require a separate, agreeing nominative head in that case.
         [word, more @ ..]
             if word.has("ADJ:Posit:")
                 && (!word.has("NN:")
-                    || exact(word, "ADJ:Posit:PL:Nom")
+                    || word.raw.starts_with(char::is_lowercase)
                         && more.first().is_some_and(|head| {
-                            head.readings.iter().any(|r| nominative(r) == Some("PL"))
+                            head.readings
+                                .iter()
+                                .filter_map(nominative)
+                                .any(|target| exact(word, &format!("ADJ:Posit:{target}:Nom")))
                         })) =>
         {
             (Some(word), more)
@@ -540,6 +543,16 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
             }
             if !right.space {
                 continue;
+            }
+            if let Some((form, end)) = ru::garment(left, &ts[i + 1..], lex) {
+                out.push(Finding::new(
+                    left.start..end,
+                    "Logical_odel_nadel",
+                    "LOGIC",
+                    "Логические ошибки",
+                    "Одевают кого-то, а предмет одежды надевают.",
+                    vec![format!("{form}{}", &text[left.end..end])],
+                ));
             }
             // The XML rule skips adjective/noun homonyms. In a phrase
             // like "над старым рекой" the preposition and a second,

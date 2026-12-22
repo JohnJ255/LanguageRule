@@ -28,8 +28,18 @@ fn main() {
     let root = Path::new(&root);
     for language in [Language::Russian, Language::English] {
         let start = Instant::now();
-        let mut engine =
-            Checker::load(root, Arc::new(Lexicon::load(root, language).unwrap())).unwrap();
+        let mut lexicon = Lexicon::load(root, language).unwrap();
+        if env::args().any(|s| s == "--context") {
+            let file = root
+                .join("languages")
+                .join(language.code())
+                .join("disambiguation.xml");
+            lexicon = lexicon
+                .with_disambiguation(&fs::read_to_string(file).unwrap())
+                .unwrap();
+            println!("{} with local disambiguation", language.code());
+        }
+        let mut engine = Checker::load(root, Arc::new(lexicon)).unwrap();
         if let Some(date) = env::args().find_map(|s| s.strip_prefix("--as-of=").map(String::from)) {
             let fields: Vec<_> = date
                 .split('-')

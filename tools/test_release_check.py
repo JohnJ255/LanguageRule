@@ -30,6 +30,7 @@ class Preflight(unittest.TestCase):
                 release.verify_snapshot(data, files, "abc")
 
     def test_hidden_assets_cannot_reuse_a_permitted_name_or_extension(self):
+        release.check_path("languages/ru/disambiguation.xml", "100644", 123, current=True)
         for prefix in ("", "languages/", "languages/ru/", "languages/en/rules/"):
             release.check_path(prefix + "Readme_EN.md", "100644", 123, current=True)
         for path, mode, size in [
@@ -37,6 +38,7 @@ class Preflight(unittest.TestCase):
             ("languages/other/Readme_EN.md", "100644", 1),
             ("dictionary.dict", "100644", 1), ("keys.env", "100644", 1),
             ("languages/en/rules/grammar.xml", "100644", 1),
+            ("languages/en/disambiguation.bin", "100644", 1),
             ("src/module.rs", "120000", 9), ("src/module.rs", "160000", 9),
             ("tests/long.tsv", "100644", 300_000),
         ]:
@@ -46,6 +48,7 @@ class Preflight(unittest.TestCase):
             ("src/lib.rs", b"a\0b"),
             ("tests/data.tsv", b"word\tlemma\tTAG\n"),
             ("languages/en/rules/new.xml", b'<rules><rule id="THIRD_PARTY"/></rules>'),
+            ("languages/en/disambiguation.xml", b'<rules><rule id="LR_RU_WRONG"/></rules>'),
             ("languages/ru/language.json", b'{"locale":"ru-RU"}'),
             ("README.md", b"version https:" + b"//git-lfs.github.com/spec/v1"),
         ]:

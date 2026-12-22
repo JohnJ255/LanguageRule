@@ -588,7 +588,23 @@ impl Checker {
                                     | "ложка"
                             )
                         });
-                    if half
+                    if matches!(t.raw, "пол" | "Пол")
+                        && n.raw == n.lower
+                        // "На пол упали книги" also permits "на пол книги упали".
+                        && !(prev.is_some_and(|p| matches!(p.lower.as_str(), "на" | "под" | "об"))
+                            && n.original_readings().iter().any(|r| {
+                                r.pos.starts_with("NN:") && r.pos.ends_with(":PL:Nom")
+                            }))
+                        && crate::compounds::half_measure(&self.lexicon, &n.lower)
+                    {
+                        emit(
+                            t.start..n.end,
+                            "LR_RU_HALF_MEASURE",
+                            "TYPOS",
+                            "Если имеется в виду половина, здесь «пол» пишется слитно.",
+                            vec![format!("{}{}", t.raw, n.raw)],
+                        );
+                    } else if half
                         || crate::compounds::shade_pair(
                             &self.lexicon,
                             &t.lower,
@@ -607,6 +623,10 @@ impl Checker {
                 }
             }
             if self.speller.accepts(&w)
+                || (ru
+                    && t.lower
+                        .strip_prefix("пол")
+                        .is_some_and(|s| crate::compounds::half_measure(&self.lexicon, s)))
                 || (!ru && w.ends_with("'d") && t.has("VBN"))
                 || (!ru
                     && w.strip_suffix("'s")
@@ -673,6 +693,7 @@ impl Checker {
             );
         }
         crate::native::pairs(tokens, ru, out);
+        crate::native::repeated::check(text, tokens, ru, out);
         Ok(())
     }
 }

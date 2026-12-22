@@ -11,11 +11,13 @@ requires a restart, not a rebuild.
 languages/
   ru/
     language.json
+    disambiguation.xml
     spelling.txt
     rules/prose.xml
     rules/usage.xml
   en/
     language.json
+    disambiguation.xml
     rules/usage.xml
   xx/
     language.json
@@ -102,6 +104,36 @@ curl -s http://127.0.0.1:8010/v2/check --data-urlencode language=xx-XX \
 Expect `lumoi` as the replacement. Checking `dai lumoi.` should give no matches.
 To add the example to a normal bilingual image instead, use the mount
 `-v "$PWD/tests/packs/xx:/data/languages/xx:ro"`. Reload by restarting the process.
+
+## Optional context analysis
+
+Place `disambiguation.xml` beside `language.json`, **outside** `rules/`.
+The full checker loads it at startup. It never changes `/analyze` or `/forms`.
+In Rust, use `Lexicon::with_disambiguation` before calling `tokenize`.
+For example, if `N` and `V` are possible after a determiner `D`:
+
+```xml
+<rules>
+  <rule id="XX_AFTER_ARTICLE">
+    <pattern><token postag="D"/><marker><token postag="N"/></marker></pattern>
+    <disambig action="remove" postag="V"/>
+  </rule>
+</rules>
+```
+
+Rules run in file order, left to right, after native tagging and before
+phrase grouping. `filter` keeps matching POS tags, `remove` excludes them.
+The action matches a regular expression against the entire tag. No rule
+can remove the last reading. `Token::original_readings()` retains the
+dictionary analyses. See the [English](en/disambiguation.xml) and
+[Russian](ru/disambiguation.xml) examples.
+
+This is a strict subset, not a LanguageTool file loader: 1–128 unique rule
+IDs, 1–16 fixed positions within one sentence, one marked position,
+`token`, `and`, `or` and `exception`. No skips, repetitions, chunk predicates,
+`SENT_START`, references, tag creation or external filters. Unsupported
+constructs reject the file. These rules do not emit findings and are not
+included in grammar coverage.
 
 ## Limits and extension points
 

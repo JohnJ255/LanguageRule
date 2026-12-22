@@ -138,6 +138,42 @@ pub(crate) fn half(lex: &Lexicon, word: &str) -> bool {
             .any(|r| common(&r.pos) && r.pos.ends_with(":Sin:R"))
 }
 
+// Use the same test for accepting the compound and proposing it. A
+// genitive alone is unsafe: пол can mean a floor or a person's sex.
+// Keep vowel- and л-initial units in the hyphenated class above.
+pub(crate) fn half_measure(lex: &Lexicon, word: &str) -> bool {
+    lex.analyze(word).iter().any(|r| {
+        r.pos.starts_with("NN:Inanim:")
+            && r.pos.ends_with(":Sin:R")
+            && matches!(
+                r.lemma.as_str(),
+                "путь"
+                    | "дорога"
+                    | "метр"
+                    | "километр"
+                    | "сантиметр"
+                    | "миллиметр"
+                    | "миля"
+                    | "верста"
+                    | "шаг"
+                    | "круг"
+                    | "стакан"
+                    | "бутылка"
+                    | "чашка"
+                    | "бокал"
+                    | "ведро"
+                    | "килограмм"
+                    | "тонна"
+                    | "грамм"
+                    | "дюжина"
+                    | "страница"
+                    | "строка"
+                    | "книга"
+                    | "тетрадь"
+            )
+    })
+}
+
 fn common(pos: &str) -> bool {
     pos.starts_with("NN:Anim:") || pos.starts_with("NN:Inanim:")
 }

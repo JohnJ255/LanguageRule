@@ -166,25 +166,47 @@ impl Speller {
         if key.len() > 48 || key.is_empty() {
             return vec![];
         }
-        let initial = (0..=key.len() as u8).collect::<Vec<_>>();
+        let initial = word
+            .chars()
+            .next()
+            .filter(|c| c.is_uppercase())
+            .and_then(|c| self.lang.encode(&c.to_string()))
+            .filter(|bytes| bytes.len() == 1)
+            .map(|bytes| bytes[0]);
         let mut search = Search {
             speller: self,
             key: &key,
+            initial,
             budget: 60000,
-            limit: if key.len() > 4 { 2 } else { 1 },
+            limit: 1,
             path: vec![],
             found: HashMap::new(),
         };
-        search.visit(dict, dict.root, &initial, &initial);
+        let row = (0..=key.len() as u8).collect::<Vec<_>>();
+        search.visit(dict, dict.root, &row, &row);
+        // A dictionary pair can span multiple letters. Apply it as one
+        // edit, including case-sensitive entries (e.g. proper names).
         for (from, to) in &self.pairs {
-            for (start, _) in lower.match_indices(from) {
-                let mut edited = lower.clone();
+            let source = if from.starts_with(char::is_uppercase) {
+                word
+            } else {
+                &lower
+            };
+            for (start, _) in source.match_indices(from) {
+                let mut edited = source.to_owned();
                 edited.replace_range(start..start + from.len(), to);
                 if let Some(freq) = self.frequency(&edited) {
-                    search.found.insert(edited, (1, 255 - freq));
+                    search.found.insert(edited, (1, Hint::Pair, 255 - freq));
                 }
             }
         }
+        // Expanding every common single typo to distance two floods
+        // results with unrelated words. Both passes share the same budget.
+        if search.found.is_empty() && key.len() > 4 {
+            search.limit = 2;
+            search.visit(dict, dict.root, &row, &row);
+        }
+        let no_neighbor = search.found.is_empty();
         for (split, _) in lower.char_indices().skip(1) {
             let (a, b) = lower.split_at(split);
             if self.frequency(a).is_some() && self.frequency(b).is_some() {
@@ -198,34 +220,94 @@ impl Speller {
                 } else {
                     3
                 };
-                search.found.insert(format!("{a} {b}"), (cost, 0));
+                if cost == 1 || no_neighbor || a.chars().count() >= 2 && b.chars().count() >= 2 {
+                    search
+                        .found
+                        .insert(format!("{a} {b}"), (cost, Hint::Pair, 0));
+                }
             }
         }
         let mut sorted: Vec<_> = search.found.into_iter().collect();
         sorted.sort_by(|(a, x), (b, y)| x.cmp(y).then(a.cmp(b)));
+        let uppercase = word == word.to_uppercase();
+        let capitalized = word.starts_with(char::is_uppercase);
+        let mut seen = HashSet::new();
         sorted
             .into_iter()
-            .take(20)
             .map(|(candidate, _)| {
-                if word == word.to_uppercase() {
+                if uppercase {
                     candidate.to_uppercase()
-                } else if word.starts_with(char::is_uppercase) {
+                } else if capitalized {
                     title(&candidate)
                 } else {
                     candidate
                 }
             })
+            // Two entries can coincide after restoring case; a capitalized
+            // name may also be invalid when converted to all caps.
+            .filter(|s| {
+                s != word
+                    && seen.insert(s.clone())
+                    && (!(uppercase || capitalized)
+                        || s.split_whitespace()
+                            .all(|part| !self.prohibited.contains(part) && self.accepts(part)))
+            })
+            .take(20)
             .collect()
     }
+}
+
+// Keep frequency as a tiebreaker *within* an evidence class. An extra
+// keypress or a missing doubled letter is a more specific explanation
+// than an arbitrary substitution, even when the latter is very common.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Hint {
+    Pair,
+    Repeat,
+    Transpose,
+    Other,
+}
+
+fn hint(lang: Language, key: &[u8], form: &[u8]) -> Hint {
+    let i = key.iter().zip(form).take_while(|(a, b)| a == b).count();
+    if key.len() != form.len() {
+        let longer = if key.len() > form.len() { key } else { form };
+        if i > 0 && longer[i - 1] == longer[i] {
+            return Hint::Repeat;
+        }
+    } else if key[i..].len() >= 2 && key[i] == form[i + 1] && key[i + 1] == form[i] {
+        return Hint::Transpose;
+    } else if lang == Language::Russian && i < key.len() {
+        // At distance one the surrounding letters are unchanged. Only
+        // prefer an attested spelling, never manufacture one from sound.
+        let letter = |b| lang.decode(&[b]).and_then(|s| s.chars().next());
+        let prev = i.checked_sub(1).and_then(|j| letter(key[j]));
+        let next = key.get(i + 1).and_then(|&b| letter(b));
+        let pair = match (prev, letter(key[i]), letter(form[i]), next) {
+            (Some('ж' | 'ш'), Some('ы'), Some('и'), _)
+            | (Some('ч' | 'щ'), Some('я'), Some('а'), _)
+            | (Some('ч' | 'щ'), Some('ю'), Some('у'), _)
+            | (None, Some('з'), Some('с'), Some('б' | 'г' | 'д' | 'ж')) => true,
+            (Some('с'), Some('а'), Some('я'), None) => {
+                i >= 2 && matches!(letter(key[i - 2]), Some('л' | 'т' | 'м'))
+            }
+            _ => false,
+        };
+        if pair {
+            return Hint::Pair;
+        }
+    }
+    Hint::Other
 }
 
 struct Search<'a> {
     speller: &'a Speller,
     key: &'a [u8],
+    initial: Option<u8>,
     budget: usize,
     limit: u8,
     path: Vec<u8>,
-    found: HashMap<String, (u8, u8)>,
+    found: HashMap<String, (u8, Hint, u8)>,
 }
 
 impl Search<'_> {
@@ -242,7 +324,16 @@ impl Search<'_> {
                     if let Some(word) = self.speller.lang.decode(&self.path) {
                         if !self.speller.prohibited.contains(&word) {
                             if let Some(freq) = dict.edges(edge.target).next() {
-                                self.found.insert(word, (prev[n], 255 - freq.label));
+                                let hint = if prev[n] != 1 {
+                                    Hint::Other
+                                } else if self.initial.is_some()
+                                    && self.initial == self.path.first().copied()
+                                {
+                                    hint(self.speller.lang, &self.key[1..], &self.path[1..])
+                                } else {
+                                    hint(self.speller.lang, self.key, &self.path)
+                                };
+                                self.found.insert(word, (prev[n], hint, 255 - freq.label));
                             }
                         }
                     }
@@ -252,13 +343,20 @@ impl Search<'_> {
             if edge.target == 0 {
                 continue;
             }
+            // Lowercasing the query must not spend an edit just to
+            // recover the very same capital initial in a proper name.
+            let letter = if self.path.is_empty() && self.initial == Some(ch) {
+                self.key[0]
+            } else {
+                ch
+            };
             let mut row = [0u8; 49];
             row[0] = prev[0] + 1;
             let mut best = row[0];
             for j in 1..=n {
                 row[j] = (prev[j] + 1)
                     .min(row[j - 1] + 1)
-                    .min(prev[j - 1] + u8::from(ch != self.key[j - 1]));
+                    .min(prev[j - 1] + u8::from(letter != self.key[j - 1]));
                 if j > 1 && ch == self.key[j - 2] && self.path.last() == Some(&self.key[j - 1]) {
                     row[j] = row[j].min(before[j - 2] + 1);
                 }

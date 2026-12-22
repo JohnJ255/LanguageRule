@@ -171,15 +171,16 @@ For the full bilingual test suite:
 docker build --target test -t proof-test .
 docker build -t proof-local:6.8 .
 python3 -B tests/service.py
-python3 -B tests/prose.py --require-clean --min-fixes 32
-python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --details
-python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --details
-python3 -B tests/prose.py --corpus holdout --min-fixes 30 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --details
-python3 -B tests/prose.py --corpus preview --min-fixes 24 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus field --min-fixes 24 --max-alerts 2 --details
-python3 -B tests/prose.py --corpus frontier --min-fixes 24 --require-clean --details
+python3 -B tests/prose.py --require-clean --min-fixes 32 --min-first 30
+python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --min-first 24 --details
+python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --min-first 20 --details
+python3 -B tests/prose.py --corpus holdout --min-fixes 30 --min-first 29 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --min-first 32 --details
+python3 -B tests/prose.py --corpus preview --min-fixes 24 --min-first 24 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
+python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 27 --min-first 26 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
@@ -187,10 +188,11 @@ Each pair is tested twice: with the annotated error and with the corrected
 sentence. A successful suggestion has to restore the entire target sentence.
 Diagnostics on the corrected version count separately. The sentences are
 synthetic regression and transfer tests, not a measure of accuracy on
-arbitrary prose. The eight regression sets yielded 404 full repairs out of
-404, with five diagnostics on the corrected texts. On the new `frontier`
-sample the checker restored 50 of 60 sentences, 49 with the first suggestion.
-See the [LanguageTool comparison](docs/parity.md) (Russian) and
+arbitrary prose. The nine regression sets yielded 464 full repairs out of
+464, with five diagnostics on the corrected texts. On the new `bridge`
+sample the checker restored 55 of 64 sentences, 54 with the first suggestion,
+without diagnostics on the corrected texts. See the [context rule format](languages/Readme_EN.md),
+[context evaluation](docs/context.md) and [earlier comparison](docs/parity.md) (Russian), and
 [benchmarks](BENCHMARKS.md) for historical measurements.
 
 You can compare two already running local servers on synthetic pairs:

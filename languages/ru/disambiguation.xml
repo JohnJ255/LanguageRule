@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rules>
+  <!-- A lowercase adjective before a common noun is not a surname. -->
+  <rule id="LR_RU_ATTRIBUTIVE_SURNAME">
+    <pattern>
+      <marker><token regexp="yes" case_sensitive="yes" postag="ADJ:Posit:.*" postag_regexp="yes">[а-яё]+</token></marker>
+      <token case_sensitive="yes" regexp="yes" postag="NN:(Inanim|Anim):.*" postag_regexp="yes">[а-яё]+</token>
+    </pattern>
+    <disambig action="remove" postag="NN:Fam:.*"/>
+  </rule>
+  <rule id="LR_RU_PRONOUN_TRANSITIVE">
+    <pattern>
+      <token regexp="yes">он|она|они|мы|вы|ты|я</token>
+      <marker><token postag="VB:Past:TRANS:.*" postag_regexp="yes"/></marker>
+      <token postag="NN:(Inanim|Anim):.*:V" postag_regexp="yes"><exception postag="VB:.*" postag_regexp="yes"/></token>
+    </pattern>
+    <disambig action="filter" postag="VB:Past:TRANS:.*"/>
+  </rule>
+  <rule id="LR_RU_MATERIAL">
+    <pattern>
+      <token regexp="yes">из|без|для|возле|около</token>
+      <token postag="ADJ:Posit:.*:R" postag_regexp="yes"/>
+      <marker><token postag="NN:Inanim:.*:R" postag_regexp="yes"/></marker>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:.*:R"/>
+  </rule>
+</rules>

@@ -132,6 +132,7 @@ fn elements<'a>(n: Element<'a>) -> impl Iterator<Item = Element<'a>> {
 }
 
 mod context;
+pub(crate) mod disambiguation;
 mod filters;
 use context::ContextRegex;
 use filters::Filter;

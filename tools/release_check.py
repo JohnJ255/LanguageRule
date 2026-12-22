@@ -30,7 +30,7 @@ PATHS = re.compile(
     r"(?:docs/)?[\w-]+\.md|(?:src|examples|tests)/(?:\w+/)*\w+\.rs|"
     r"(?:tests|tools)/\w+\.py|tests/[\w-]+\.tsv|tests/packs/xx/rules/agreement\.xml|"
     r"languages/(?:(?:ru|en)/(?:rules/)?)?(?:README|Readme_EN)\.md|"
-    r"languages/(?:ru|en)/rules/(?!grammar\.)[\w-]+\.xml",
+    r"languages/(?:ru|en)/(?:disambiguation|rules/(?!grammar\.)[\w-]+)\.xml",
     re.ASCII,
 )
 ALERTS = {

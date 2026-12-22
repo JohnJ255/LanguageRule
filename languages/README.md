@@ -10,11 +10,13 @@
 languages/
   ru/
     language.json
+    disambiguation.xml
     spelling.txt
     rules/prose.xml
     rules/usage.xml
   en/
     language.json
+    disambiguation.xml
     rules/usage.xml
   xx/
     language.json
@@ -90,6 +92,35 @@ docker run --rm --read-only -v "$PWD/tests/packs:/packs:ro" \
 замечаний не должно быть. Чтобы добавить пример к стандартным языкам,
 смонтируйте `-v "$PWD/tests/packs/xx:/data/languages/xx:ro"` в обычный образ.
 Чтение происходит только при запуске. После правок перезапустите процесс.
+
+## Необязательный контекстный разбор
+
+Положите `disambiguation.xml` рядом с `language.json`, **вне** папки `rules/`.
+Его читает полная проверка при старте. Ответы `/analyze` и `/forms` не
+меняются. В Rust перед `tokenize` можно вызвать `Lexicon::with_disambiguation`.
+Например, если у слова после определителя `D` есть разборы `N` и `V`:
+
+```xml
+<rules>
+  <rule id="XX_AFTER_ARTICLE">
+    <pattern><token postag="D"/><marker><token postag="N"/></marker></pattern>
+    <disambig action="remove" postag="V"/>
+  </rule>
+</rules>
+```
+
+Правила работают в порядке файла, слева направо, после встроенного уточнения
+тегов и до группировки слов. `filter` оставляет подходящие теги, `remove`
+их исключает. Регулярное выражение в действии проверяется по полному тегу.
+Убрать последний разбор невозможно. `Token::original_readings()` сохраняет
+исходные разборы. Примеры: [RU](ru/disambiguation.xml), [EN](en/disambiguation.xml).
+
+Это подмножество формата, не загрузчик полного файла LanguageTool: от 1 до
+128 уникальных ID, от 1 до 16 фиксированных позиций в пределах предложения,
+ровно одна позиция в `marker`, поддерживаются `token`, `and`, `or` и `exception`.
+Пропуски, повторы, условия по группам, `SENT_START`, ссылки, добавление тегов
+и внешние фильтры не поддерживаются. Неподдерживаемые конструкции прерывают
+загрузку. Эти правила не выдают замечаний и не входят в счётчик грамматики.
 
 ## Ограничения и альтернативы
 

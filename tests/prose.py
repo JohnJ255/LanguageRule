@@ -12,7 +12,7 @@ from service import docker
 
 MIN_PAIRS = {"prose": 32, "validation": 24, "transfer": 20, "holdout": 30,
              "generalization": 32, "preview": 24, "acceptance": 16, "field": 24,
-             "frontier": 30}
+             "frontier": 30, "bridge": 32}
 
 
 def pairs(corpus):
@@ -104,6 +104,14 @@ def compare(before, after):
     return changes
 
 
+def require_repairs(scores, min_fixes, min_first):
+    for code, score in scores.items():
+        if score["fixed"] < min_fixes:
+            raise AssertionError((code, "not enough complete repairs", score["fixed"]))
+        if score["first"] < min_first:
+            raise AssertionError((code, "not enough first choices", score["first"]))
+
+
 def score(image, options, baseline):
     cid = docker("run", "--rm", "--read-only", "-d", "--pull=never", "--cpus=.6",
                  "--memory=544m", "--memory-swap=768m", "-p", "127.0.0.1::8010",
@@ -132,9 +140,7 @@ def score(image, options, baseline):
         scores = evaluate(check, options.details, options.require_clean and not baseline,
                           options.corpus, outcomes)
         if not baseline:
-            for code, score in scores.items():
-                if score["fixed"] < options.min_fixes:
-                    raise AssertionError((code, "not enough complete repairs", score["fixed"]))
+            require_repairs(scores, options.min_fixes, options.min_first)
             alerts = sum(s["false_matches"] for s in scores.values())
             if options.max_alerts is not None and alerts > options.max_alerts:
                 raise AssertionError(("too many diagnostics on clean text", alerts))
@@ -165,6 +171,7 @@ if __name__ == "__main__":
     parser.add_argument("--image", default="proof-local:6.8", help="trusted local build only")
     parser.add_argument("--require-clean", action="store_true")
     parser.add_argument("--min-fixes", type=int, default=0, help="minimum per language")
+    parser.add_argument("--min-first", type=int, default=0, help="minimum first-choice fixes per language")
     parser.add_argument("--max-alerts", type=int, help="maximum total diagnostics on corrected sentences")
     parser.add_argument("--compare-image", help="local baseline, measured before the candidate")
     parser.add_argument("--no-regressions", action="store_true", help="reject per-sentence losses")

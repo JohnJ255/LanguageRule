@@ -8,6 +8,14 @@ import prose
 
 
 class Corpus(unittest.TestCase):
+    def test_ranking_loss_cannot_hide_behind_total_repairs_or_the_other_language(self):
+        scores = {"ru": {"fixed": 3, "first": 3}, "en": {"fixed": 2, "first": 1}}
+        prose.require_repairs(scores, 2, 1)
+        with self.assertRaisesRegex(AssertionError, "en.*first choices"):
+            prose.require_repairs(scores, 2, 2)
+        with self.assertRaisesRegex(AssertionError, "en.*complete repairs"):
+            prose.require_repairs(scores, 3, 1)
+
     def test_deltas_track_changes_of_sentence_even_if_totals_do_not_change(self):
         good = (True, True, True, 0)
         miss = (False, False, False, 1)

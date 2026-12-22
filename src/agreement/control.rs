@@ -238,34 +238,105 @@ fn past_question(ts: &[Token], out: &mut Vec<Finding>) {
     }
 }
 
-// A bare motion verb can also be a noun after "want". A closed
-// time-of-day phrase suggests a departure or return. A date, duration,
-// purpose clause, or a work/permission context is not enough evidence.
-fn timed_motion(ts: &[Token], index: usize) -> bool {
-    let [_, _, motion, prep, time, rest @ ..] = &ts[index..] else {
+// Require a closed phrase so a purpose clause ("... to see my doctor")
+// or a noun modifier ("the station manager") cannot be mistaken for the end.
+fn closed(rest: &[Token]) -> bool {
+    rest.first()
+        .is_none_or(|t| matches!(t.raw, "." | "!" | "?" | "…" | "”" | "\""))
+}
+
+// A determiner, an optional modifier and a nominal head. The head's
+// semantic class, not just the presence of a preposition, matters here.
+fn event_or_place(tail: &[Token], place: bool) -> bool {
+    let [det, rest @ ..] = tail else {
         return false;
     };
-    if !motion.has("NN")
-        || !matches!(motion.lower.as_str(), "leave" | "return")
-        || !prep.has("IN")
-        || !matches!(prep.lower.as_str(), "before" | "after" | "at")
-        || !time.has("NN")
-        || !matches!(
-            time.lower.as_str(),
-            "dawn"
-                | "daybreak"
-                | "sunrise"
-                | "sunup"
-                | "sunset"
-                | "sundown"
-                | "dusk"
-                | "nightfall"
-                | "dark"
-        )
-        || rest
-            .first()
-            .is_some_and(|t| !matches!(t.raw, "." | "!" | "?" | "…" | "”" | "\""))
-    {
+    if !det.has("DT") || !matches!(det.lower.as_str(), "a" | "an" | "the") {
+        return false;
+    }
+    let head = match rest {
+        [noun, end @ ..] if closed(end) => noun,
+        [adj, noun, end @ ..] if (adj.has("JJ") || adj.has("NN")) && closed(end) => noun,
+        _ => return false,
+    };
+    head.readings.iter().any(|r| {
+        r.pos.starts_with("NN")
+            && if place {
+                matches!(
+                    r.lemma.as_str(),
+                    "harbor"
+                        | "harbour"
+                        | "port"
+                        | "marina"
+                        | "pier"
+                        | "dock"
+                        | "shore"
+                        | "coast"
+                        | "island"
+                        | "mainland"
+                        | "ship"
+                        | "boat"
+                        | "camp"
+                        | "cabin"
+                        | "village"
+                        | "town"
+                        | "city"
+                        | "hotel"
+                        | "inn"
+                        | "house"
+                        | "station"
+                        | "airport"
+                )
+            } else {
+                matches!(
+                    r.lemma.as_str(),
+                    "rain"
+                        | "snow"
+                        | "storm"
+                        | "thunderstorm"
+                        | "downpour"
+                        | "blizzard"
+                        | "hurricane"
+                        | "tornado"
+                        | "flood"
+                        | "fog"
+                )
+            }
+    })
+}
+
+fn timing(prep: &Token, tail: &[Token]) -> bool {
+    match prep.lower.as_str() {
+        "as" => matches!(tail, [adv, as_, possible, end @ ..]
+            if adv.has("RB") && matches!(adv.lower.as_str(), "soon" | "early" | "late" | "quickly")
+                && as_.lower == "as" && possible.lower == "possible" && closed(end)),
+        "before" | "after" | "at" => {
+            matches!(tail, [time, end @ ..] if time.has("NN") && closed(end) && matches!(
+                time.lower.as_str(), "dawn" | "daybreak" | "sunrise" | "sunup" | "sunset"
+                | "sundown" | "dusk" | "nightfall" | "dark" | "midnight" | "noon" | "midday"
+                | "breakfast" | "brunch" | "lunch" | "dinner" | "supper"))
+                || prep.lower != "at" && event_or_place(tail, false)
+        }
+        _ => false,
+    }
+}
+
+// Neither "want leave" nor "plan return" excludes a nominal object.
+// Preserve both readings and only offer a conditional suggestion for a
+// time of movement or a concrete destination, outside work/leave contexts.
+fn motion(lemma: &str, ts: &[Token], index: usize) -> bool {
+    let [subject, _, verb, prep, tail @ ..] = &ts[index..] else {
+        return false;
+    };
+    if !verb.has("NN") || !prep.has("IN") || subject.has("PRP$") || subject.has("POS") {
+        return false;
+    }
+    let evidence = match (lemma, verb.lower.as_str()) {
+        ("want", "leave" | "return") => timing(prep, tail),
+        ("plan", "return") => prep.lower == "to" && event_or_place(tail, true),
+        _ => false,
+    };
+    if !evidence {
         return false;
     }
     !ts[..=index]
@@ -319,14 +390,20 @@ pub(super) fn check(text: &str, ts: &[Token], out: &mut Vec<Finding>) {
             if !matches!(r.pos.as_str(), "VBD" | "VBZ" | "VBP") || !subject_agrees(s, &r.pos) {
                 return None;
             }
-            if complement(&r.lemma, verb, object, ts.get(index + 4)) {
+            let waiting = verb.lower == "wait"
+                && matches!(r.lemma.as_str(), "agree" | "decide" | "intend" | "promise")
+                && object.lower == "for" && object.has("IN")
+                && !s.has("PRP$")
+                && (matches!(&ts[index + 4..], [pronoun, ..] if pronoun.has("PRP_O"))
+                    || matches!(&ts[index + 4..], [det, noun, ..] if det.has("DT") && noun.has("NN")));
+            if waiting || complement(&r.lemma, verb, object, ts.get(index + 4)) {
                 return Some("Consider using a to-infinitive after this verb.");
             }
-            if r.lemma == "want" && timed_motion(ts, index) {
+            if motion(&r.lemma, ts, index) {
                 return Some(if verb.lower == "leave" {
                     "If you mean departing rather than permission or time off, consider “to leave”."
                 } else {
-                    "If you mean coming back, consider using a to-infinitive after “want”."
+                    "If you mean coming back, consider using “to return”."
                 });
             }
             None

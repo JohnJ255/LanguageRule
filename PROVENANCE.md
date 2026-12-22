@@ -82,6 +82,15 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
   и [MultitokenSpellerFilter](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/spelling/multitoken/MultitokenSpellerFilter.java).
   Код этих классов не включён. Индекс имён, отбор вариантов и обработка
   контекста реализованы в Rust самостоятельно, без новых зависимостей.
+* `languages/{ru,en}/disambiguation.xml`, группировка, разрешение конфликтов,
+  порядок подсказок и проверка повтора предложений — собственная реализация
+  LanguageRule, LGPL-2.1-or-later. Для сопоставления механизмов изучены
+  [контекстные правила](https://dev.languagetool.org/developing-a-disambiguator.html),
+  [русская](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/ru/src/main/java/org/languagetool/chunking/RussianChunker.java)
+  и [английская](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/java/org/languagetool/chunking/EnglishChunker.java)
+  группировка и [поиск замен](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/spelling/morfologik/MorfologikSpellerRule.java)
+  в LanguageTool 6.8. Код, XML снятия неоднозначности, учебные данные и
+  модели OpenNLP из дистрибутива не перенесены в репозиторий или образ.
 * Russian compound model: independently authored morphological constraints
   and a small vocabulary of colour terms. Normative references:
   [adjective spelling](https://gramota.ru/biblioteka/spravochniki/pravila-russkoy-orfografii-i-punktuatsii/imena-prilagatelnye-2200),
@@ -108,6 +117,7 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | `tests/acceptance.tsv` | Пятая контрольная выборка: 32 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Вымышленные предложения для проверки переноса, по 16 на язык. Без пользовательских текстов или чужих коллекций |
 | `tests/field.tsv` | Шестая выборка: 48 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | На язык по 10 проверок переноса и 14 других примеров. Без выгрузок правил, пользовательской прозы и чужих корпусов |
 | `tests/frontier.tsv` | Седьмая выборка: 60 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | По 12 похожих конструкций и 18 других предложений на язык. Без внешних примеров или рукописей |
+| `tests/bridge.tsv` | Восьмая выборка: 64 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | По 12 родственных конструкций и 20 других пар на язык. Без внешних примеров или рукописей |
 | Измерения воспроизведения | Чтение примеров непосредственно из внешних XML 6.8 | В отчётах только метрики и идентификаторы, сами предложения не поставляются |
 | `tests/compare_lt.py` и `tests/lt68.properties` | Собственные сравнение и настройки эталона, LGPL-2.1-or-later | Только синтетические пары и два уже запущенных сервера на loopback. LanguageTool 6.8 и JRE не входят в проект и не нужны для его сборки и CI. Для контрольного замера отдельно использовался Temurin 17 JRE; образ, архив и ответы API не распространяются |
 | Профиль independent | То же ядро и искусственный пакет xx, без архива 6.8 | Для образа всё равно проверить лицензии Rust-зависимостей и компонентов ОС |

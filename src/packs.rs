@@ -39,7 +39,8 @@ impl Packs {
     /// * `selection` — `None` для всех языков или список кодов через запятую,
     ///   например `Some("ru,en")`. Полные метки локалей сюда не передаются.
     /// * `morphology_only` — при `true` не загружаются правила и орфография.
-    ///   Иначе читаются также локальные файлы `rules/*.xml` в порядке имён.
+    ///   Иначе читаются также необязательный `disambiguation.xml` и локальные
+    ///   файлы `rules/*.xml` в порядке имён.
     ///
     /// # Ошибки
     ///
@@ -91,26 +92,31 @@ impl Packs {
                     "invalid code, locale or license for {code}"
                 )));
             }
-            let lexicon = Arc::new(
-                match (code, manifest.locale.as_str(), manifest.adapter.as_str()) {
-                    ("ru", "ru-RU", "lt68-ru") => Lexicon::load(resources, Language::Russian)?,
-                    ("en", "en-US", "lt68-en") => Lexicon::load(resources, Language::English)?,
-                    (_, _, "text") => {
-                        let path = dir.join("lexicon.tsv");
-                        let data = if path.try_exists()? {
-                            fs::read_to_string(path)?
-                        } else {
-                            String::new()
-                        };
-                        Lexicon::from_tsv(&data)?
-                    }
-                    _ => {
-                        return Err(io::Error::other(format!(
-                            "unsupported adapter or locale for {code}"
-                        )))
-                    }
-                },
-            );
+            let mut lexicon = match (code, manifest.locale.as_str(), manifest.adapter.as_str()) {
+                ("ru", "ru-RU", "lt68-ru") => Lexicon::load(resources, Language::Russian)?,
+                ("en", "en-US", "lt68-en") => Lexicon::load(resources, Language::English)?,
+                (_, _, "text") => {
+                    let path = dir.join("lexicon.tsv");
+                    let data = if path.try_exists()? {
+                        fs::read_to_string(path)?
+                    } else {
+                        String::new()
+                    };
+                    Lexicon::from_tsv(&data)?
+                }
+                _ => {
+                    return Err(io::Error::other(format!(
+                        "unsupported adapter or locale for {code}"
+                    )))
+                }
+            };
+            let context = dir.join("disambiguation.xml");
+            if !morphology_only && context.try_exists()? {
+                lexicon = lexicon
+                    .with_disambiguation(&fs::read_to_string(&context)?)
+                    .map_err(|e| io::Error::other(format!("{}: {e}", context.display())))?;
+            }
+            let lexicon = Arc::new(lexicon);
             let checker = if morphology_only {
                 None
             } else {

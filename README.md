@@ -22,7 +22,7 @@ Rust version of LanguageTool
   Результат всегда содержит `parity: false`. Не применяйте исправления автоматически.
 
 [Контракт HTTP](docs/http.md) · [Пакеты](languages/README.md) ·
-[Разработка и тесты](CONTRIBUTING.md) · [Качество](docs/quality-field.md) · [Покрытие](docs/coverage.md) ·
+[Разработка и тесты](CONTRIBUTING.md) · [Качество и ресурсы](docs/context.md) · [Покрытие](docs/coverage.md) ·
 [Происхождение и ограничения](PROVENANCE.md) · [Проверка исходников](docs/release.md)
 
 ## Встроить в программу без сервера
@@ -140,26 +140,29 @@ python3 -B tests/service.py --independent
 docker build --target test -t proof-test .
 docker build -t proof-local:6.8 .
 python3 -B tests/service.py
-python3 -B tests/prose.py --require-clean --min-fixes 32
-python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --details
-python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --details
-python3 -B tests/prose.py --corpus holdout --min-fixes 30 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --details
-python3 -B tests/prose.py --corpus preview --min-fixes 24 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus field --min-fixes 24 --max-alerts 2 --details
-python3 -B tests/prose.py --corpus frontier --min-fixes 24 --require-clean --details
+python3 -B tests/prose.py --require-clean --min-fixes 32 --min-first 30
+python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --min-first 24 --details
+python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --min-first 20 --details
+python3 -B tests/prose.py --corpus holdout --min-fixes 30 --min-first 29 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --min-first 32 --details
+python3 -B tests/prose.py --corpus preview --min-fixes 24 --min-first 24 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
+python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 27 --min-first 26 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
-Первые восемь наборов пар проверяются как регрессии. Для `holdout` учитывается
+Первые девять наборов пар проверяются как регрессии. Для `holdout` учитывается
 рекомендация `cafe` → `café`, для `preview` — замечание о запятой после
 вводного оборота в английском. В `acceptance` исправлены 32 ошибки из 32,
 на контрольных фразах осталась одна рекомендация о запятой.
 В `field` восстановлены 48 из 48 предложений, на контрольных фразах остались
-два прежних замечания. В новом `frontier` исправлено 50 из 60 фраз,
-49 первым вариантом. Это не оценка точности на произвольных текстах.
-См. [сравнение с LanguageTool и разбор оставшихся расхождений](docs/parity.md).
+два прежних замечания. На `frontier` исправлены 60 из 60 фраз,
+59 первым вариантом. На новой выборке `bridge` — 55 из 64, из них 54 первым
+вариантом, без замечаний на исправленных фразах. Это не оценка точности на
+произвольных текстах. См. [контекстный анализ и измерения](docs/context.md)
+и [первое сравнение с LanguageTool](docs/parity.md).
 
 Дополнительно можно сравнить два уже запущенных локальных сервиса:
 

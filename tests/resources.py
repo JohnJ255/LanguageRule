@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
+import subprocess
 import time
 from urllib.parse import urlencode
 from urllib.request import build_opener, ProxyHandler
@@ -15,7 +16,7 @@ SAMPLES = {
 }
 
 
-def measure(codes, memory, morphology, seconds):
+def measure(codes, memory, morphology, seconds, image="proof-local:6.8"):
     args = ["--morphology-only"] if morphology else []
     languages = codes.split(",")
     start = time.monotonic()
@@ -23,7 +24,7 @@ def measure(codes, memory, morphology, seconds):
                  f"--memory={memory}m", f"--memory-swap={memory}m",
                  "-e", "PROOF_BIND=0.0.0.0", "-e", "EXPERIMENTAL_PARTIAL_CHECK=1",
                  "-e", "PROOF_LANGUAGES=" + codes, "-p", "127.0.0.1::8010", "-p", "127.0.0.1::8011",
-                 "proof-local:6.8", *args)
+                 image, *args)
     try:
         urls = ["http://" + docker("port", cid, str(port)) for port in (8010, 8011)]
 
@@ -53,7 +54,14 @@ def measure(codes, memory, morphology, seconds):
             try:
                 query(0)
                 break
-            except OSError:
+            except OSError as exc:
+                running = subprocess.run(
+                    ["docker", "inspect", "--format", "{{.State.Running}}", cid],
+                    capture_output=True, text=True, timeout=10)
+                if running.returncode or running.stdout.strip() != "true":
+                    raise RuntimeError(
+                        f"{image} exited during startup (limit {memory} MiB); check Docker OOM events"
+                    ) from exc
                 if time.monotonic() - start > 30:
                     raise
                 time.sleep(.1)
@@ -78,15 +86,21 @@ def measure(codes, memory, morphology, seconds):
               f"p50={times[math.ceil(len(times)*.50)-1]:.2f}ms",
               f"p95={times[math.ceil(len(times)*.95)-1]:.2f}ms", "swap=0",
               "limit_hits=" + stats["max"], flush=True)
-    finally:
+    except BaseException:
+        # A container killed during startup may already be gone (--rm).
+        # Do not replace the original failure with a cleanup error.
+        subprocess.run(["docker", "stop", "-t", "2", cid], capture_output=True, timeout=30)
+        raise
+    else:
         docker("stop", "-t", "2", cid)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--image", default="proof-local:6.8", help="trusted local build only")
     parser.add_argument("--seconds", type=int, default=15)
-    parser.add_argument("--memory", type=int, default=160)
+    parser.add_argument("--memory", type=int, default=256)
     parser.add_argument("--codes", choices=["ru", "en", "ru,en"], default="ru,en")
     parser.add_argument("--morphology-only", action="store_true")
     opts = parser.parse_args()
-    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds)
+    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image)

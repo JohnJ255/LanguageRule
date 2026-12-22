@@ -17,6 +17,7 @@ enum Tier {
     Initial,
     Dictionary,
     Casing,
+    Style,
 }
 
 fn tier(lang: Language, finding: &Finding) -> Tier {
@@ -28,6 +29,7 @@ fn tier(lang: Language, finding: &Finding) -> Tier {
         (Language::Russian, "WORD_REPEAT_RULE") => Tier::Repetition,
         (Language::Russian, "LR_RU_CLAUSE_COMMA") => Tier::Clause,
         (_, "AllCaps") => Tier::Casing,
+        (_, "LR_REPEATED_SENTENCE") => Tier::Style,
         (_, "UPPERCASE_SENTENCE_START") => Tier::Initial,
         (_, id) if id.starts_with("MORFOLOGIK_RULE_") => Tier::Dictionary,
         (Language::English, id) if id.starts_with("EN_MULTITOKEN_SPELLING_") => Tier::Guess,
@@ -72,6 +74,42 @@ fn edit<'a>(text: &str, f: &Finding, replacement: &'a str) -> (usize, usize, &'a
     )
 }
 
+// Equal spans have only one visible message. Conserve a compatible
+// alternative without turning every competing rule (notably spelling)
+// into a source of recommendations. The primary correction stays first.
+fn combine(lang: Language, primary: &mut Finding, other: &mut Finding) {
+    if primary.replacements.is_empty() || other.replacements.is_empty() {
+        return;
+    }
+    let ids = (primary.rule.id.as_str(), other.rule.id.as_str());
+    let same_first = primary.replacements[0].value == other.replacements[0].value;
+    let compatible = same_first && ids.0 == ids.1 && primary.message == other.message
+        || lang == Language::English
+            && (matches!(ids, ("WILL_BASED_ON", "MD_BASEFORM"))
+                || same_first
+                    && matches!(
+                        ids,
+                        ("IT_IS", "IT_IS_2")
+                            | ("IT_IS_2", "IT_IS")
+                            | ("PRP_HAVE_VB", "HAVE_PART_AGREEMENT")
+                            | ("HAVE_PART_AGREEMENT", "PRP_HAVE_VB")
+                    ));
+    if compatible {
+        for suggestion in other.replacements.drain(..) {
+            if primary.replacements.len() >= 20 {
+                break;
+            }
+            if !primary
+                .replacements
+                .iter()
+                .any(|r| r.value == suggestion.value)
+            {
+                primary.replacements.push(suggestion);
+            }
+        }
+    }
+}
+
 pub(super) fn resolve(
     lang: Language,
     text: &str,
@@ -103,7 +141,13 @@ pub(super) fn resolve(
             !f.replacements.iter().any(|r| r.value.contains(", ")),
         )
     });
-    candidates.dedup_by(|a, b| a.span == b.span);
+    candidates.dedup_by(|other, primary| {
+        if primary.span != other.span {
+            return false;
+        }
+        combine(lang, primary, other);
+        true
+    });
     // Preserve the existing range/ID if another rule merely chooses a
     // smaller marker for the exact same set of edits. Transfer the best
     // priority to this representative before resolving real conflicts.
@@ -151,6 +195,41 @@ pub(super) fn resolve(
         accepted.insert(f.span.start, f);
     }
     accepted.into_values()
+}
+
+#[test]
+fn same_span_keeps_alternatives_but_not_incompatible_diagnoses() {
+    let hit = |id, values: &[&str]| {
+        Finding::new(
+            0..6,
+            id,
+            "X",
+            "X",
+            "X",
+            values.iter().map(|s| s.to_string()).collect(),
+        )
+    };
+    let selected = resolve(
+        Language::English,
+        "called",
+        vec![
+            hit("WILL_BASED_ON", &["be called"]),
+            hit("MD_BASEFORM", &["call"]),
+            hit("MORFOLOGIK_RULE_EN_US", &["caller"]),
+            hit("WILL_BASED_ON", &["be called", "be called"]),
+        ],
+    )
+    .next()
+    .unwrap();
+    assert_eq!(selected.rule.id, "WILL_BASED_ON");
+    assert_eq!(
+        selected
+            .replacements
+            .iter()
+            .map(|r| r.value.as_str())
+            .collect::<Vec<_>>(),
+        ["be called", "call"]
+    );
 }
 
 #[test]

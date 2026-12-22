@@ -1,6 +1,8 @@
 //! Original standalone rules. Ambiguities should generally yield no hint.
 use crate::{Finding, Token};
 
+pub(crate) mod repeated;
+
 pub(crate) fn vowel_sound(t: &Token) -> Option<bool> {
     let word = t.lower.as_str();
     if t.raw.bytes().all(|b| b.is_ascii_uppercase()) {

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rules>
+  <rule id="LR_EN_MODAL_RELATIVE">
+    <pattern>
+      <token>all</token>
+      <token postag="PRP_S.*" postag_regexp="yes"/>
+      <marker><token>need</token></marker>
+      <token postag="VB"/>
+      <token inflected="yes">be</token>
+    </pattern>
+    <disambig action="filter" postag="MD"/>
+  </rule>
+  <rule id="LR_EN_POLITE_REQUEST">
+    <pattern>
+      <token>what</token>
+      <token postag="PRP_S.*" postag_regexp="yes"/>
+      <token inflected="yes">want</token>
+      <marker><token>please</token></marker>
+      <token postag="VB"/>
+    </pattern>
+    <disambig action="filter" postag="RB"/>
+  </rule>
+  <!-- A time adverb separates the perfect auxiliary from its participle. -->
+  <rule id="LR_EN_PERFECT_ADVERB">
+    <pattern>
+      <token regexp="yes" postag="VB[DZP]?" postag_regexp="yes">have|has|had</token>
+      <token regexp="yes" postag="RB">already|just|recently|never|previously|finally</token>
+      <marker><token postag="VBN"/></marker>
+    </pattern>
+    <disambig action="filter" postag="VBN"/>
+  </rule>
+  <rule id="LR_EN_POSSESSIVE_SUPERLATIVE">
+    <pattern>
+      <token postag="PRP$"/>
+      <marker><token postag="JJS"/></marker>
+      <token postag="NN(S|:.*)?" postag_regexp="yes"><exception postag="VBN"/></token>
+    </pattern>
+    <disambig action="filter" postag="JJS"/>
+  </rule>
+  <!-- Do not swallow a final past-tense predicate into the preceding NP. -->
+  <rule id="LR_EN_POSSESSIVE_PAST">
+    <pattern>
+      <token postag="PRP$"/>
+      <token postag="JJS"/>
+      <token postag="NNS"/>
+      <marker><token postag="VBD"/></marker>
+      <token regexp="yes">[.!?]</token>
+    </pattern>
+    <disambig action="filter" postag="VBD"/>
+  </rule>
+</rules>
