@@ -1,0 +1,202 @@
+# Происхождение материалов и границы выпуска
+
+**Выпуск исходников.** Собственные код, правила, документация, синтетические
+тесты и учебный пакет LanguageRule — [LGPL-2.1-or-later](LICENSE), без гарантии.
+Текст лицензии FSF воспроизведён без изменений из Ubuntu common-licenses.
+Начальная часть `.gitignore` из исходного репозитория — [шаблон Rust](https://github.com/github/gitignore/blob/main/Rust.gitignore)
+под [CC0-1.0](https://github.com/github/gitignore/blob/main/LICENSE).
+Это независимая реализация, не поставка или официальный порт LanguageTool.
+См. [процедуру проверки](docs/release.md).
+
+**Отдельно от исходников.** В Git нет импортированных языковых данных,
+зависимостей Cargo в исходном виде, собранных исполняемых файлов или образов.
+Профиль `independent` не загружает дистрибутив 6.8. Обычная сборка импортирует
+данные на машине сборщика; получившийся образ **уже содержит** их. Этот проект
+не публикует такие образы, выгрузки или кэши. Условия ниже — технический
+реестр, а не юридическая гарантия или дополнительное ограничение прав по LGPL.
+
+## Аудит внешних данных 6.8
+
+Проверено 65 импортируемых файлов до добавления локальных пакетов.
+[Перечень](tools/check_resources.py) группирует точные имена и фиксирует
+контрольные суммы каждой группы, не включая содержимое файлов. Docker
+останавливает сборку при несовпадении, лишних файлах или утрате уведомлений.
+Вне Docker вызовите `python3 -B tools/check_resources.py "$PROOF_DATA"` сразу
+после импорта. На группу считается SHA-256 последовательности строк UTF-8
+`путь пробел sha256_файла LF` в порядке сортировки путей.
+
+| Группа | Файлов | Результат и граница проверки |
+|---|---:|---|
+| `distribution` | 13 | [COPYING](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-standalone/COPYING.txt), [README поставки](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-standalone/README.md) и [уведомления](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-standalone/src/main/resources/third-party-licenses/README.txt). Не устанавливают единой лицензии данных. |
+| `ru_grammar` | 1 | Заголовок RU XML: Yakov Reztsov, LGPL-2.1-or-later. Сохранять исходник, уведомления, лицензию и обозначать изменения при отдельном распространении. Не включён в выпуск. |
+| `aot` | 11 | [Морфология](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/ru/src/main/resources/org/languagetool/resource/ru/README.txt) и [орфография](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/ru/src/main/resources/org/languagetool/resource/ru/hunspell/README.txt) указывают АОТ и LGPL. Для основных и ё-словарей, частот и тегов нужны точные исторические файлы, дополнения и инструкции сборки. |
+| `en_grammar` | 1 | Заголовок XML: LGPL-2.1-or-later **и** фрагменты After the Deadline под GPL. Маркеры `ATD_to_collocation` и `ATD_VERBS_TO_COLLOCATION` не доказывают полноту границы. Издание смешанного файла не проверено. |
+| `en_morphology` | 5 | Автоматы и теги из `english-pos-dict` 0.6. Встроенный POM указывает LGPL-2.1; нужна привязка условий источников к фактическим записям и версии исходников. |
+| `en_spelling` | 2 | Орфография en-US из того же JAR. В `en_US.info` включены частоты, см. ниже. |
+| `en_notices` | 4 | Встроенный POM и три уведомления. Сохранены без изменений при импорте. Сами по себе не заменяют перечень источников бинарных файлов. |
+| `supplements` | 23 | Дополнения к морфологии, разрешения, запреты и варианты написания, включая вспомогательные списки других вариантов английского из архива. Права на отдельные вклады не подтверждены. |
+| `phrases` | 3 | Английские многословные имена, регистр и общий список написаний. Оригинальные списки и производный индекс не поставляются. |
+| `messages` | 2 | RU из поставки и EN из `languagetool-core.jar`. Переводы не перенесены в исходники. |
+
+**Частоты.** README дистрибутива указывает для части словарей цепочку
+Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode).
+[Текущий сборщик английских данных](https://github.com/languagetool-org/english-pos-dict/blob/main/build-dicts-from-src.sh)
+использует отдельный список частот en-US. Это не доказательство происхождения
+всех частот именно в 0.6. Перед распространением определить соответствующую
+версию, сохранить атрибуцию, ссылку на лицензию и источник, указать изменения.
+Не приписывать эту лицензию всей английской базе или частотам АОТ.
+
+**Уведомления EN.** [POS](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en/pos-readme.txt)
+различает Moby (public domain) и WordNet 1.6 (уведомление, условия и отказ от
+гарантий на копиях, без использования имени Princeton в рекламе).
+[12dicts](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en/12dicts-readme.html)
+содержит исключения, в том числе 2of12inf.
+[AGID](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en/agid-readme.txt#L201-L317)
+требует сохранения уведомлений в копиях и документации, а также проверки
+условий компонентов, включая ENABLE и UK Advanced Cryptics Dictionary.
+Для оценки нужна прослеживаемость конкретной сборки, не только название JAR.
+
+## Original work and compatibility
+
+* Rust CFSA2 reader, suffix codec, graph search, predicates, renderer, HTTP
+  glue, measurements and tests are new implementations. No vendor source,
+  model, third-party dictionary, upstream resource file, collection of examples or
+  generated lookup table is checked in. The synthetic test sentences are authored
+  for these tests, not transcripts. Short everyday phrases may also occur in
+  annotated inputs; review provenance before release.
+* Format reference: [Morfologik](https://github.com/morfologik/morfologik-stemming)
+  (2.1.7 in the distribution, BSD-3-Clause). Only the unnumbered CFSA2
+  variant with a 32-byte label table and SUFFIX encoding is supported.
+  No Java code or library is linked. If including upstream code later,
+  retain copyright, license and disclaimer, including in binary notices.
+* Behavioral references: [LanguageTool 6.8](https://github.com/languagetool-org/languagetool/tree/v6.8),
+  BaseTagger, EnglishTagger, RussianTagger, BaseSynthesizer, XML schema,
+  HTTP reply fields and observed rule behavior. LGPL-2.1-or-later headers
+  on these classes; review equivalence and any derivative work before
+  release. No permission to relicense upstream content is assumed.
+  Messages are read from local bundles; the article explanation is original.
+  Для фильтров также сверялись с поведением
+  [AbstractNewYearDateFilter](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/AbstractNewYearDateFilter.java),
+  [AbstractNumberInWordFilter](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/AbstractNumberInWordFilter.java),
+  [AdverbFilter](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/java/org/languagetool/rules/en/AdverbFilter.java)
+  и [MultitokenSpellerFilter](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/spelling/multitoken/MultitokenSpellerFilter.java).
+  Код этих классов не включён. Индекс имён, отбор вариантов и обработка
+  контекста реализованы в Rust самостоятельно, без новых зависимостей.
+* Russian compound model: independently authored morphological constraints
+  and a small vocabulary of colour terms. Normative references:
+  [adjective spelling](https://gramota.ru/biblioteka/spravochniki/pravila-russkoy-orfografii-i-punktuatsii/imena-prilagatelnye-2200),
+  [appositions](https://gramota.ru/spravka/vopros/311265).
+  No extracted reference corpus or normative text is included.
+* Keep data replaceable. Do not include ambiguous assets. Check project name availability,
+  author metadata, all history, notices and source availability before release.
+* CI references [actions/checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)
+  by commit for repositories with either Git object format. The action is not vendored.
+
+### Самостоятельная реализация и тестовые материалы
+
+| Компонент | Происхождение и версия | Границы использования |
+|---|---|---|
+| Ядро, HTTP, импортёр, документация | Собственная реализация LanguageRule 0.1.0, LGPL-2.1-or-later | Код не содержит дистрибутивов или сторонних словарей |
+| Интерпретатор, морфология, календарные и языковые фильтры | Реализация на Rust по структурам данных/параметрам правил 6.8, собственные эвристики разбора и согласования | Имена фильтров — ключи совместимости. Это не копия классов и не гарантия эквивалентности. Проверить возможную производность до публикации |
+| Пакет xx, синтетические тесты, примеры в руководстве, расширения ru/rules | Оригинальные материалы LanguageRule, LGPL-2.1-or-later | Не требуют отдельного набора 6.8 для распространения исходного кода; правила ru проверяются вместе со словарями |
+| `languages/{ru,en}/rules/usage.xml`, `src/agreement.rs`, `src/agreement/`, `src/checker/resolve.rs` | Собственные шаблоны, ограничения, приоритеты и алгоритмы LanguageRule, LGPL-2.1-or-later. Идентификаторы совместимости относятся к архиву 6.8 | В Git нет выгрузок сторонних правил, таблиц приоритетов или внешних словарей |
+| `tests/prose.tsv`, `tests/validation.tsv` | 64 + 48 собственных синтетических пар LanguageRule, версия 1, LGPL-2.1-or-later | Придуманные предложения, не цитаты из книг, не выгрузки пользовательских данных или примеров 6.8 |
+| `tests/transfer.tsv` | Ещё 40 собственных синтетических пар LanguageRule, версия 1, LGPL-2.1-or-later | Проверка переноса на новые предложения, без переноса данных из архива или внешних текстов |
+| `tests/holdout.tsv` | Вторая контрольная выборка: 60 новых синтетических пар LanguageRule, LGPL-2.1-or-later | Составлены для этой проверки, без внешнего корпуса, данных клиентов или примеров 6.8 |
+| `tests/generalization.tsv` | Третья контрольная выборка: 64 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | По 16 сходных конструкций и 16 других предложений на язык. Без выгрузки данных или примеров из архива |
+| `tests/preview.tsv` | Четвёртая контрольная выборка: 48 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | По 8 похожих конструкций и 16 других примеров на язык. Не использует внешние тексты и примеры из архива |
+| `tests/acceptance.tsv` | Пятая контрольная выборка: 32 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Вымышленные предложения для проверки переноса, по 16 на язык. Без пользовательских текстов или чужих коллекций |
+| `tests/field.tsv` | Шестая выборка: 48 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | На язык по 10 проверок переноса и 14 других примеров. Без выгрузок правил, пользовательской прозы и чужих корпусов |
+| Измерения воспроизведения | Чтение примеров непосредственно из внешних XML 6.8 | В отчётах только метрики и идентификаторы, сами предложения не поставляются |
+| Профиль independent | То же ядро и искусственный пакет xx, без архива 6.8 | Для образа всё равно проверить лицензии Rust-зависимостей и компонентов ОС |
+
+Для новых ресурсов проверяйте происхождение отдельно; лицензия кода не
+переопределяет условия других авторов. Для регрессий предпочтительны
+самостоятельно составленные пары. Короткие обиходные выражения в тестах
+могут совпадать с примерами внешних правил.
+
+Для проверки написаний сопоставляли поведение с материалами Грамоты:
+[пол- и полу-](https://gramota.ru/uchebnik/pravila/pol-polu),
+[частицы](https://gramota.ru/biblioteka/spravochniki/pravila-russkoy-orfografii-i-punktuatsii/sochetaniya-s-chastitsami),
+[не с глаголами и деепричастиями](https://gramota.ru/uchebnik/pravila/ne-s-glagolami-i-deeprichastiyami),
+[класть и положить](https://gramota.ru/spravka/vopros/262866)
+и [указателем Розенталя для «по-над»](https://old-rozental.ru/orfograf_uk.php?oid=2813).
+Тексты справочников не входят в репозиторий.
+
+## Local input inventory
+
+Pinned archive: [Maven Central](https://repo.maven.apache.org/maven2/org/languagetool/languagetool-standalone/6.8/),
+SHA-256 `f04aecf37e35ef17d44b336da9668a5a3a871edd14bd83a766a7e110b9ebcd21`.
+Review COPYING.txt, README.md, third-party-licenses/README.txt **and** per-file
+headers. Do not presume the entire distribution uses the top-level license.
+The local importer keeps these notices under /data. For any future permitted
+LGPL distribution retain notices, license, corresponding source and
+modification/replacement rights; review the exact version and delivery method
+against [the license](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).
+
+| Input (6.8 unless specified) | Origin / terms observed | Release decision |
+|---|---|---|
+| ru/russian*.dict, tags, hunspell/ru_RU*.dict, frequencies | [AOT](https://github.com/sokirko74/aot) (project currently identifies LGPL-2.1), conversions by Yakov Reztsov; [6.8 spelling notice](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/ru/src/main/resources/org/languagetool/resource/ru/hunspell/README.txt) and .info state LGPL | local only; verify historical source snapshot, additions and notices |
+| ru/grammar.xml and examples | Yakov Reztsov; header LGPL-2.1-or-later | local only; retain source and notices |
+| en/grammar.xml and examples | Daniel Naber, Marcin Miłkowski and contributors; LGPL-2.1-or-later header **also identifies GPL portions from After the Deadline** | blocked; identify portions, exact versions and combination terms or exclude |
+| en/english*.dict, tags, hunspell/en_US.dict | [english-pos-dict](https://github.com/languagetool-org/english-pos-dict) 0.6 embedded POM says LGPL-2.1; input lineage needs separate review | blocked; POM alone insufficient |
+| en/multiwords.txt, en/specific_case.txt, spelling_global.txt | Списки написаний из архива 6.8 (пути ниже); происхождение отдельных записей и условия распространения не подтверждены | только для локальной проверки, публикация списков и производного индекса заблокирована |
+| en/pos-readme.txt, agid-readme.txt, 12dicts-readme.html | Moby public domain, Princeton WordNet notice and disclaimer, AGID composite lists including unrestricted redistribution and prominent notice requirements, 12dicts acknowledgements and exceptions | retain verbatim notices locally; map actual contributors to binaries before distribution |
+| added/removed, spelling/ignore/prohibit, language-variant lists and message bundles | LT resources; individual contributions / translations not independently cleared | no redistribution; audit separately |
+| local builds, containers, results | Official rust:1.90-slim-bookworm, debian:bookworm-slim, python:3.13-slim-trixie (build only); multiple Debian, Python and toolchain licenses incl. GPL with exceptions | local only; no bundled image release. Pin digests, inventory OS packages, sources and notices for each target before shipping |
+
+## Language pack boundary
+
+Контрольные суммы SHA-256 текстовых ресурсов для индекса имён внутри архива 6.8.
+Пути указаны относительно `org/languagetool/resource/`. Списки не копируются
+в репозиторий; словарь в памяти создаётся при загрузке английской орфографии.
+
+* `en/multiwords.txt` — `969a01138b389c71500606bed85f2330426a4bb8ae30c31215afc124bce6bd17`
+* `en/specific_case.txt` — `aa82462f1dcdee4afa873e818911aab45b88f8edda0b830b295b3c416cfce53f`
+* `spelling_global.txt` из `libs/languagetool-core.jar` — `5d60620185f07c751eff8dfcee31ebc7071fbb945fdb0d4502594de21ca4a4df`
+
+The license field in each manifest covers original contributions in that
+directory only. It does not relicense imported material. The default en-US
+and ru-RU packs are enabled for local use, including local testing of the
+separate 6.8 resources. This is not a decision to distribute their contents.
+The hashes of the original XML entries observed in the pinned archive are:
+
+* ru: `e9bfa390cc417b07a72a762b14097451892355172d65dbe80e979251da2647ec`
+* en: `25706320a5e186582ef62d53e6676f023602d71a14d38e73ed7632a8ccdf4d78`
+
+The [Russian grammar header](https://raw.githubusercontent.com/languagetool-org/languagetool/v6.8/languagetool-language-modules/ru/src/main/resources/org/languagetool/rules/ru/grammar.xml)
+has no corresponding GPL rider. The English XML itself names GPL material,
+including attributed collocation rules. [After the Deadline](https://open.afterthedeadline.com/)
+links to GPL, calls its [server GPL v2](https://open.afterthedeadline.com/download/download-source-code/),
+and specifically distinguishes [bootstrap data licenses](https://open.afterthedeadline.com/download/bootstrap-data/).
+The server license does not establish the provenance of every rule.
+GPL does not prohibit version control. Before redistributing this particular
+mixed file, establish which terms apply, preserve source, notices and license
+texts and check the combined work. Do not simply relabel all XML as LGPL.
+
+## Rust dependency audit
+
+Cargo.lock fixes all 30 registry package versions and checksums. The following
+groups were read from the resolved manifests, including build-only packages.
+No vendoring. Preserve required license texts and notices for distributions;
+review included data and generated tables before shipping.
+
+* MIT OR Apache-2.0 (incl. equivalent order or slash syntax): ascii 1.1.0,
+  cfg-if 1.0.5, chunked_transfer 1.5.0, core_detect 1.0.0, form_urlencoded
+  1.2.3, httpdate 1.0.4, itoa 1.0.19, log 0.4.35,
+  multiversion_no_op 1.0.0, percent-encoding 2.3.2, proc-macro2 1.0.107,
+  quote 1.0.47, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12,
+  roxmltree 0.21.3, rustversion 1.0.23, scopeguard 1.2.0, serde 1.0.230, serde_core 1.0.230
+  and serde_derive 1.0.230, serde_json 1.0.157, simdutf8 0.1.5, syn 3.0.10,
+  tiny_http 0.12.0.
+* MIT OR Unlicense: aho-corasick 1.1.5, memchr 2.8.4. MIT: zmij 1.0.23.
+* encoding_rs 0.8.44: (Apache-2.0 OR MIT) AND BSD-3-Clause;
+  unicode-ident 1.0.27: (MIT OR Apache-2.0) AND Unicode-3.0. Keep both
+  applicable notice sets. Audit Rust standard library and linked libc too.
+
+Alternatives assessed, not dependencies: [nlprule](https://github.com/bminixhofer/nlprule)
+(MIT/Apache code, README describes 5.2-derived binaries, not a pinned 6.8
+behavioral match); [spellbook](https://github.com/helix-editor/spellbook)
+(MPL-2.0, Hunspell aff/dic rather than these Morfologik automata). Replacing
+the source lexica or expanding through an unrelated stemmer would invalidate
+the morphology comparison.

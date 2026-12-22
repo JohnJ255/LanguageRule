@@ -1,0 +1,11 @@
+<rules>
+  <category id="GRAMMAR" name="Agreement">
+    <rule id="XX_NUMBER">
+      <pattern>
+        <token>dai</token>
+        <marker><token postag="N:SG"/></marker>
+      </pattern>
+      <message>Plural: <suggestion><match no="2" postag="N:PL"/></suggestion>.</message>
+    </rule>
+  </category>
+</rules>

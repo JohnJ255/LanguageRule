@@ -1,0 +1,209 @@
+//! Resolve overlap before projecting offsets to UTF-16. A weak hint that
+//! starts earlier must not erase a specific repair inside it.
+use super::{Finding, Language};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashSet},
+};
+
+#[derive(Ord, PartialOrd, PartialEq, Eq, Clone, Copy)]
+enum Tier {
+    Repetition,
+    Clause,
+    Specific,
+    Context,
+    Broad,
+    Guess,
+    Initial,
+    Dictionary,
+    Casing,
+}
+
+fn tier(lang: Language, finding: &Finding) -> Tier {
+    let id = finding.rule.id.as_str();
+    match (lang, id) {
+        (Language::Text, _) => Tier::Specific,
+        // Russian adjacent predicates can be misread as a list. English
+        // has dedicated punctuation rules for repeated intensifiers.
+        (Language::Russian, "WORD_REPEAT_RULE") => Tier::Repetition,
+        (Language::Russian, "LR_RU_CLAUSE_COMMA") => Tier::Clause,
+        (_, "AllCaps") => Tier::Casing,
+        (_, "UPPERCASE_SENTENCE_START") => Tier::Initial,
+        (_, id) if id.starts_with("MORFOLOGIK_RULE_") => Tier::Dictionary,
+        (Language::English, id) if id.starts_with("EN_MULTITOKEN_SPELLING_") => Tier::Guess,
+        // Broad part-of-speech warnings. More precise XML patterns can
+        // diagnose the missing word or supply a lexical replacement.
+        (Language::English, "PRONOUN_NOUN" | "A_INFINITIVE" | "WANT_TO_NN" | "ARE_WE_HAVE") => {
+            Tier::Broad
+        }
+        (Language::English, "PRP_JJ" | "PRP_THE" | "PRP_MD_NN" | "PRP_RB_NO_VB") => Tier::Context,
+        (Language::Russian, "DoubleNOT") => Tier::Broad,
+        // Independent fallback checks do not override specific imported
+        // rules for the same grammatical construction.
+        (_, id) if id.starts_with("LR_FALLBACK_") => Tier::Context,
+        _ => Tier::Specific,
+    }
+}
+
+// Canonical edit, independent of how much unchanged context a rule
+// includes in its marker. Strip the suffix first so an insertion before
+// a space is not instead interpreted as an insertion after that space.
+fn edit<'a>(text: &str, f: &Finding, replacement: &'a str) -> (usize, usize, &'a str) {
+    let source = &text[f.span.clone()];
+    let suffix = source
+        .chars()
+        .rev()
+        .zip(replacement.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    let source = &source[..source.len() - suffix];
+    let replacement = &replacement[..replacement.len() - suffix];
+    let prefix = source
+        .chars()
+        .zip(replacement.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    (
+        f.span.start + prefix,
+        f.span.end - suffix,
+        &replacement[prefix..],
+    )
+}
+
+pub(super) fn resolve(
+    lang: Language,
+    text: &str,
+    mut candidates: Vec<Finding>,
+) -> impl Iterator<Item = Finding> {
+    for f in &mut candidates {
+        let original = &text[f.span.clone()];
+        let mut seen = HashSet::new();
+        f.replacements
+            .retain(|r| r.value != original && seen.insert(r.value.clone()));
+    }
+    // On the very same characters a contextual suggestion can be as
+    // useful as a narrow one (e.g. an uncontracted form of "be"). In
+    // that case keep XML order rather than discarding its alternatives.
+    candidates.sort_by_cached_key(|f| {
+        let rank = match tier(lang, f) {
+            Tier::Context if !f.replacements.is_empty() => Tier::Specific,
+            other => other,
+        };
+        (
+            f.span.start,
+            Reverse(f.span.end),
+            rank,
+            // A dedicated lexical confusion can offer both a corrected
+            // auxiliary and an inflected verb. Preserve those choices
+            // before a generic conjugation of the misspelled auxiliary.
+            lang == Language::English && f.rule.id != "DOSE_DOES",
+            lang == Language::Russian && f.rule.id.starts_with("Unify_"),
+            !f.replacements.iter().any(|r| r.value.contains(", ")),
+        )
+    });
+    candidates.dedup_by(|a, b| a.span == b.span);
+    // Preserve the existing range/ID if another rule merely chooses a
+    // smaller marker for the exact same set of edits. Transfer the best
+    // priority to this representative before resolving real conflicts.
+    let mut ranks: Vec<_> = candidates.iter().map(|f| Some(tier(lang, f))).collect();
+    let mut repairs = std::collections::HashMap::<Vec<_>, usize>::new();
+    let mut previous_end = 0;
+    for (i, f) in candidates.iter().enumerate() {
+        let overlaps = f.span.start < previous_end
+            || candidates
+                .get(i + 1)
+                .is_some_and(|next| next.span.start < f.span.end);
+        previous_end = previous_end.max(f.span.end);
+        if !overlaps || f.replacements.is_empty() {
+            continue;
+        }
+        let mut edits: Vec<_> = f
+            .replacements
+            .iter()
+            .map(|r| edit(text, f, &r.value))
+            .collect();
+        edits.sort_unstable();
+        let first = *repairs.entry(edits).or_insert(i);
+        if first != i {
+            ranks[first] = ranks[first].min(ranks[i]);
+            ranks[i] = None;
+        }
+    }
+    drop(repairs);
+    // Resolve different ranges by priority before source position.
+    let mut ordered: Vec<_> = ranks
+        .into_iter()
+        .zip(candidates)
+        .filter_map(|(rank, f)| rank.map(|rank| (rank, f)))
+        .collect();
+    ordered.sort_by_key(|(rank, _)| *rank);
+    let mut accepted = BTreeMap::<usize, Finding>::new();
+    for (_, f) in ordered {
+        // Accepted ranges are disjoint, so the predecessor of the end
+        // is the only interval we need to test for intersection.
+        if let Some((_, prev)) = accepted.range(..f.span.end).next_back() {
+            if prev.span.end > f.span.start {
+                continue;
+            }
+        }
+        accepted.insert(f.span.start, f);
+    }
+    accepted.into_values()
+}
+
+#[test]
+fn equivalent_edits_retain_context_even_when_the_narrower_rule_has_priority() {
+    let source = "🙂 We ready";
+    let hit = |end, id, values: &[&str]| {
+        Finding::new(
+            5..end,
+            id,
+            "X",
+            "X",
+            "X",
+            values.iter().map(|s| s.to_string()).collect(),
+        )
+    };
+    let long = || hit(source.len(), "PRP_JJ", &["We are ready", "We were ready"]);
+    let short = hit(7, "NARROW", &["We were", "We are"]);
+    let selected = resolve(Language::English, source, vec![short, long()])
+        .next()
+        .unwrap();
+    assert_eq!(selected.span, 5..source.len());
+    let different = hit(7, "NARROW", &["We might be"]);
+    let selected = resolve(Language::English, source, vec![long(), different])
+        .next()
+        .unwrap();
+    assert_eq!(selected.span, 5..7);
+}
+
+#[test]
+fn disjoint_repairs_survive_nested_and_crossing_hints() {
+    let hit = |a, b, id| Finding::new(a..b, id, "X", "X", "X", vec!["x".into(), "x".into()]);
+    let input = vec![
+        hit(0, 10, "PRONOUN_NOUN"),
+        hit(2, 8, "PRP_JJ"),
+        hit(7, 10, "B"),
+        hit(0, 2, "C"),
+        hit(3, 6, "A"),
+        hit(4, 7, "D"),
+        hit(6, 7, "E"),
+    ];
+    let found = resolve(Language::English, "abcdefghij", input).collect::<Vec<_>>();
+    assert_eq!(
+        found.iter().map(|f| f.rule.id.as_str()).collect::<Vec<_>>(),
+        ["C", "A", "E", "B"]
+    );
+    assert!(found.iter().all(|f| f.replacements.len() == 1));
+    let equal = vec![hit(0, 3, "PRP_JJ"), hit(0, 3, "NARROW")];
+    assert_eq!(
+        resolve(Language::English, "abc", equal)
+            .next()
+            .unwrap()
+            .rule
+            .id,
+        "PRP_JJ"
+    );
+}

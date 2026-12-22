@@ -1,0 +1,4 @@
+FROM rust:1.90-slim-bookworm
+RUN rustup component add rustfmt clippy
+WORKDIR /build
+ENTRYPOINT ["cargo","fmt","--all"]

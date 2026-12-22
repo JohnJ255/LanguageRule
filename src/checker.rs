@@ -1,0 +1,678 @@
+mod resolve;
+
+use crate::{
+    morphology::title,
+    tokens::{tokenize, Token},
+    valid_word, Grammar, Language, Lexicon, Speller,
+};
+use regex::{Captures, Regex};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    ops::Range,
+    path::Path,
+    sync::Arc,
+};
+
+/// Группа проверок для отображения в клиенте.
+#[derive(Serialize, Debug)]
+pub struct Category {
+    /// Код категории. Для отключения отдельного правила нужен [`Rule::id`].
+    pub id: String,
+    /// Название из языкового пакета.
+    pub name: String,
+}
+/// Правило, которому соответствует замечание.
+#[derive(Serialize, Debug)]
+pub struct Rule {
+    /// Идентификатор, принимаемый [`Checker::check`] в наборе `disabled`.
+    pub id: String,
+    /// Категория правила.
+    pub category: Category,
+}
+/// Вариант исправления, а не команда автоматически изменить текст.
+#[derive(Serialize, Debug)]
+pub struct Replacement {
+    /// Новый текст **всего** выделенного диапазона. Пустая строка означает удаление.
+    pub value: String,
+}
+/// Замечание для исходной, ещё не исправленной строки.
+///
+/// Диапазон `[offset, offset + length)` задан в UTF-16, не в байтах UTF-8.
+/// Не подставляйте эти числа в срез `&str`. После редактирования текста
+/// пересчитайте позиции или выполните проверку заново.
+#[derive(Serialize, Debug)]
+pub struct Match {
+    /// Начальная позиция, считая от нуля.
+    pub offset: usize,
+    /// Число кодовых единиц UTF-16 в выделении.
+    pub length: usize,
+    /// Пояснение для читателя; для программного сравнения используйте ID правила.
+    pub message: String,
+    /// Источник замечания.
+    pub rule: Rule,
+    /// Альтернативы, если правило предлагает исправление. Список может быть пуст.
+    pub replacements: Vec<Replacement>,
+}
+
+/// Промежуточное совпадение движка. Публичный результат вычитки — [`Match`].
+pub struct Finding {
+    pub(crate) span: Range<usize>,
+    pub(crate) rule: Rule,
+    message: String,
+    pub(crate) replacements: Vec<Replacement>,
+}
+impl Finding {
+    pub(crate) fn new(
+        span: Range<usize>,
+        id: &str,
+        category: &str,
+        name: &str,
+        msg: &str,
+        suggestions: Vec<String>,
+    ) -> Self {
+        Self {
+            span,
+            rule: Rule {
+                id: id.into(),
+                category: Category {
+                    id: category.into(),
+                    name: name.into(),
+                },
+            },
+            message: msg.into(),
+            replacements: suggestions
+                .into_iter()
+                .map(|value| Replacement { value })
+                .collect(),
+        }
+    }
+}
+
+/// Проверка для одного языка. Создайте один раз и повторно вызывайте [`Self::check`].
+pub struct Checker {
+    /// Словарь, используемый при анализе текста и подборе форм.
+    pub lexicon: Arc<Lexicon>,
+    /// Скомпилированные XML-правила и статистика их загрузки.
+    pub grammar: Grammar,
+    speller: Speller,
+    messages: HashMap<String, String>,
+}
+
+/// Политика восстановления «ё» для русского пакета.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum YoPolicy {
+    /// Не требовать последовательной «ё». Не разрешает произвольное написание слов.
+    #[default]
+    Optional,
+    /// Предлагать подтверждённую словарём замену «е» на «ё» через `MissingYO`.
+    Consistent,
+}
+
+impl Checker {
+    /// Создаёт проверку в памяти из TSV в формате [`Lexicon::from_tsv`] и
+    /// XML с локальными правилами. Не подключает встроенные проверки русского
+    /// и английского или общий поиск опечаток в неизвестных словах.
+    ///
+    /// # Ошибки
+    ///
+    /// Неверный TSV или XML, неподдерживаемое локальное правило или отсутствие
+    /// активных правил. Проверка локальных расширений описана в [`Grammar::extend`].
+    pub fn from_text(tsv: &str, xml: &str) -> io::Result<Self> {
+        let mut grammar = Grammar::parse("<rules/>")?;
+        grammar.extend(xml)?;
+        if grammar.coverage.compiled == 0 {
+            return Err(io::Error::other("no active rules"));
+        }
+        Ok(Self::plain(Arc::new(Lexicon::from_tsv(tsv)?), grammar))
+    }
+
+    fn plain(lexicon: Arc<Lexicon>, grammar: Grammar) -> Self {
+        let speller = Speller::plain(lexicon.words().cloned().collect());
+        Self {
+            grammar,
+            speller,
+            lexicon,
+            messages: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn from_pack(root: &Path, dir: &Path, lexicon: Arc<Lexicon>) -> io::Result<Self> {
+        let mut checker = if lexicon.lang == Language::Text {
+            Self::plain(lexicon, Grammar::parse("<rules/>")?)
+        } else {
+            Self::load(root, lexicon)?
+        };
+        checker.speller.extend(dir)?;
+        Ok(checker)
+    }
+
+    /// Загружает базовые правила, сообщения и орфографию из того же каталога
+    /// ресурсов, что и [`Lexicon::load`]. Для локальных дополнений пакета
+    /// (включая `rules/*.xml`) используйте [`crate::Packs::load`].
+    ///
+    /// # Ошибки
+    ///
+    /// Возвращает ошибку при невозможности прочитать или разобрать ресурсы.
+    /// Для импортированных правил проверяйте также `grammar.coverage.exclusions`.
+    pub fn load(root: &Path, lexicon: Arc<Lexicon>) -> io::Result<Self> {
+        let lang = lexicon.lang;
+        let dir = root.join(lang.code());
+        let grammar = Grammar::imported(&fs::read_to_string(dir.join("grammar.xml"))?)?;
+        let properties = fs::read_to_string(dir.join("messages.properties"))?;
+        let escape = Regex::new(r"\\u([a-fA-F0-9]{4})").unwrap();
+        let messages = properties
+            .lines()
+            .filter_map(|s| s.split_once('='))
+            .map(|(key, value)| {
+                let decoded = escape.replace_all(value.trim(), |c: &Captures| {
+                    char::from_u32(u32::from_str_radix(&c[1], 16).unwrap())
+                        .unwrap_or('�')
+                        .to_string()
+                });
+                (key.trim().into(), decoded.into_owned())
+            })
+            .collect();
+        Ok(Self {
+            lexicon,
+            grammar,
+            speller: Speller::load(root, lang)?,
+            messages,
+        })
+    }
+
+    /// Проверяет неизменённую строку с [`YoPolicy::Optional`]. Возвращает
+    /// непересекающиеся замечания по порядку их появления.
+    ///
+    /// * `disabled` — точные ID правил, а не названия категорий.
+    /// * `personal` — допустимые написания **только для этого вызова**.
+    ///   При проверке орфографии учитываются исходная форма токена и её нижний
+    ///   регистр: запись `светокрыл` покрывает также `Светокрыл`, но не наоборот.
+    ///   Список не добавляет словоформ и не отключает согласование или пунктуацию.
+    ///
+    /// Пустые наборы можно передать как `&Default::default()`.
+    ///
+    /// # Ошибки
+    ///
+    /// Более 20 000 кодовых единиц UTF-16 или превышение лимитов работы
+    /// движка, числа замечаний XML или разных опечаток. Ошибка не равна
+    /// пустому списку замечаний.
+    pub fn check(
+        &self,
+        text: &str,
+        disabled: &HashSet<&str>,
+        personal: &HashSet<String>,
+    ) -> Result<Vec<Match>, &'static str> {
+        self.check_with_yo(text, disabled, personal, YoPolicy::Optional)
+    }
+
+    /// То же, что [`Self::check`], с явной политикой [`YoPolicy`].
+    /// За пределами русского пакета политика не применяется.
+    /// Отключение `MissingYO` и персональные написания имеют приоритет
+    /// над `Consistent`. Правила об отдельных выражениях имеют собственные ID.
+    ///
+    /// # Ошибки
+    ///
+    /// Ограничения те же, что для [`Self::check`].
+    pub fn check_with_yo(
+        &self,
+        text: &str,
+        disabled: &HashSet<&str>,
+        personal: &HashSet<String>,
+        yo: YoPolicy,
+    ) -> Result<Vec<Match>, &'static str> {
+        if text.encode_utf16().count() > 20000 {
+            return Err("text too long");
+        }
+        let mut tokens = crate::tokens::anchored(tokenize(&self.lexicon, text));
+        let mut out = vec![];
+        let ru = self.lexicon.lang == Language::Russian;
+        // Ambiguous е/ё can change case or part of speech. Protect such
+        // forms in XML even in optional mode; don't autocorrect homographs.
+        if ru {
+            let mut cache = HashMap::new();
+            for t in &mut tokens {
+                if t.lower.contains('е')
+                    && *cache.entry(t.lower.clone()).or_insert_with(|| {
+                        t.readings.iter().any(|r| r.lemma.contains('ё'))
+                            || t.lower.match_indices('е').take(16).any(|(i, _)| {
+                                let mut variant = t.lower.clone();
+                                variant.replace_range(i..i + 2, "ё");
+                                !self.lexicon.analyze(&variant).is_empty()
+                            })
+                    })
+                {
+                    t.chunks.push("MayMissingYO")
+                }
+            }
+        }
+        self.grammar.check(
+            text,
+            &tokens,
+            &self.speller,
+            &self.lexicon,
+            disabled,
+            personal,
+            &mut out,
+        )?;
+        match self.lexicon.lang {
+            Language::Russian => crate::agreement::russian(text, &tokens, &self.lexicon, &mut out),
+            Language::English => crate::agreement::english(text, &tokens, &self.lexicon, &mut out),
+            Language::Text => {}
+        }
+        if self.lexicon.lang == Language::English
+            && tokens
+                .iter()
+                .any(|t| t.lower.starts_with(['\'', '’']) || t.lower == "n't")
+        {
+            // Spelling checks a whole word, even when grammar needs clitics.
+            tokens = crate::tokens::segments(&self.lexicon, text, false);
+        } else {
+            tokens.retain(|t| !t.raw.is_empty());
+        }
+        if self.lexicon.lang != Language::Text {
+            self.native(text, &tokens, ru, personal, &mut out)?;
+        }
+        out.retain(|f| !disabled.contains(f.rule.id.as_str()));
+        if ru && yo == YoPolicy::Consistent && !disabled.contains("MissingYO") {
+            // A hyphen repair covers both components. Apply confirmed ё
+            // to its replacement before overlap resolution drops the
+            // shorter warning, so one edit is sufficient in strict mode.
+            for f in out.iter_mut().filter(|f| f.rule.id == "LR_RU_JOIN_HYPHEN") {
+                for replacement in &mut f.replacements {
+                    if let Some(value) = crate::compounds::missing_yo(
+                        &self.lexicon,
+                        &self.speller,
+                        &replacement.value,
+                    ) {
+                        replacement.value = value;
+                    }
+                }
+            }
+            let mut cache = HashMap::new();
+            for token in &tokens {
+                if personal.contains(token.raw) || personal.contains(&token.lower) {
+                    continue;
+                }
+                let suggestion = cache.entry(token.raw).or_insert_with(|| {
+                    self.speller
+                        .missing_yo(token.raw, &self.lexicon)
+                        .or_else(|| {
+                            crate::compounds::missing_yo(&self.lexicon, &self.speller, token.raw)
+                        })
+                });
+                if let Some(s) = suggestion {
+                    out.push(Finding::new(
+                        token.start..token.end,
+                        "MissingYO",
+                        "TYPOS",
+                        "Проверка орфографии",
+                        "При последовательном употреблении «ё» здесь нужна буква «ё».",
+                        vec![s.clone()],
+                    ));
+                }
+            }
+        }
+        let out = resolve::resolve(self.lexicon.lang, text, out);
+        let mut utf16 = vec![0usize; text.len() + 1];
+        let mut pos = 0;
+        for (i, c) in text.char_indices() {
+            utf16[i] = pos;
+            pos += c.len_utf16();
+        }
+        utf16[text.len()] = pos;
+        let mut matches = vec![];
+        for f in out {
+            let end = f.span.end;
+            matches.push(Match {
+                offset: utf16[f.span.start],
+                length: utf16[end] - utf16[f.span.start],
+                message: f.message,
+                rule: f.rule,
+                replacements: f.replacements,
+            });
+        }
+        Ok(matches)
+    }
+
+    fn native(
+        &self,
+        text: &str,
+        tokens: &[Token],
+        ru: bool,
+        personal: &HashSet<String>,
+        out: &mut Vec<Finding>,
+    ) -> Result<(), &'static str> {
+        let mut cache = HashMap::new();
+        let m = |key: &str| self.messages.get(key).map(String::as_str).unwrap_or("");
+        let mut opening = "";
+        let mut consecutive = 0usize;
+        for (i, t) in tokens.iter().enumerate() {
+            let prev = i.checked_sub(1).map(|j| &tokens[j]);
+            let next = tokens.get(i + 1);
+            let span = t.start..t.end;
+            let mut emit = |span, id, cat, msg: &str, values| {
+                let name = match cat {
+                    "TYPOS" => "category_typo",
+                    "TYPOGRAPHY" => "category_typography",
+                    "MISC" => "category_misc",
+                    "REPETITIONS_STYLE" => "cateogry_repetitions_style",
+                    _ => "category_case",
+                };
+                out.push(Finding::new(span, id, cat, m(name), msg, values));
+            };
+            if t.has("_IS_URL") || t.has("_IS_EMAIL") {
+                continue;
+            }
+            if !ru && t.first {
+                let paragraph = prev.is_some_and(|p| text[p.end..t.start].contains("\n\n"));
+                consecutive = if !paragraph && opening == t.lower {
+                    consecutive + 1
+                } else {
+                    1
+                };
+                opening = &t.lower;
+                if consecutive >= 3 && valid_word(opening) {
+                    let message = format!(
+                        "{} {}",
+                        m("desc_repetition_beginning_word"),
+                        m("desc_repetition_beginning_thesaurus")
+                    );
+                    let subject = if opening == "i" || t.readings.iter().any(|r| r.pos == "NNP") {
+                        t.raw
+                    } else {
+                        opening
+                    };
+                    let alternatives = ["Furthermore, ", "Likewise, ", "Not only that, but "]
+                        .iter()
+                        .map(|prefix| format!("{prefix}{subject}"))
+                        .collect();
+                    emit(
+                        span.clone(),
+                        "ENGLISH_WORD_REPEAT_BEGINNING_RULE",
+                        "REPETITIONS_STYLE",
+                        &message,
+                        alternatives,
+                    );
+                }
+            }
+            if let Some(p) = prev {
+                let gap = &text[p.end..t.start];
+                // Do not consume indentation, file extensions, or a spaced
+                // ellipsis. Include the mark so replacing multiple spaces
+                // wins over the more general one-space suggestion below.
+                if matches!(t.raw, "." | "?" | "!")
+                    && p.raw.ends_with(char::is_alphabetic)
+                    && !gap.is_empty()
+                    && gap.bytes().all(|c| c == b' ')
+                    && next.is_none_or(|n| {
+                        (n.space && n.raw != ".") || matches!(n.raw, "»" | "”" | ")" | "\"")
+                    })
+                {
+                    emit(
+                        p.end..t.end,
+                        "LR_SPACE_BEFORE_PUNCTUATION",
+                        "TYPOGRAPHY",
+                        if ru {
+                            "Уберите пробел перед знаком в конце предложения."
+                        } else {
+                            "Remove the space before the final punctuation mark."
+                        },
+                        vec![t.raw.to_owned()],
+                    );
+                }
+                if gap.len() > 1 && gap.bytes().all(|c| c == b' ') {
+                    emit(
+                        p.end..t.start,
+                        if ru {
+                            "WHITESPACE_RULE"
+                        } else {
+                            "CONSECUTIVE_SPACES"
+                        },
+                        "TYPOGRAPHY",
+                        m("whitespace_repetition"),
+                        vec![" ".into()],
+                    );
+                }
+                if !gap.is_empty()
+                    && p.lower == t.lower
+                    && valid_word(t.raw)
+                    && !matches!(t.lower.as_str(), "had" | "that" | "как" | "то" | "да")
+                {
+                    emit(
+                        p.start..t.end,
+                        if ru {
+                            "WORD_REPEAT_RULE"
+                        } else {
+                            "ENGLISH_WORD_REPEAT_RULE"
+                        },
+                        "MISC",
+                        m("repetition"),
+                        vec![p.raw.into()],
+                    );
+                }
+                if t.raw == "," && t.space {
+                    emit(
+                        p.end..t.end,
+                        "COMMA_PARENTHESIS_WHITESPACE",
+                        "TYPOGRAPHY",
+                        m("space_after_comma"),
+                        vec![if next.is_some_and(|n| !n.space) {
+                            ", ".into()
+                        } else {
+                            ",".into()
+                        }],
+                    );
+                } else if p.raw == "," && !p.space && !t.space && valid_word(t.raw) {
+                    emit(
+                        p.start..t.end,
+                        "COMMA_PARENTHESIS_WHITESPACE",
+                        "TYPOGRAPHY",
+                        m("missing_space_after_comma"),
+                        vec![format!(", {}", t.raw)],
+                    );
+                }
+                if p.last && !t.space && t.raw.starts_with(char::is_uppercase) {
+                    emit(
+                        span.clone(),
+                        "SENTENCE_WHITESPACE",
+                        "TYPOGRAPHY",
+                        m("addSpaceBetweenSentences"),
+                        vec![format!(" {}", t.raw)],
+                    );
+                }
+            }
+            let w = t.raw.replace(['‐', '‑'], "-").replace('’', "'");
+            if !valid_word(&w) {
+                continue;
+            }
+            if t.first && t.raw.starts_with(char::is_lowercase) {
+                // A lowercased initial may itself be a common word.
+                // The XML spelling filter expects either an unknown
+                // word or an already capitalized proper noun; check the
+                // latter reading without changing the input or offsets.
+                if !ru && !t.readings.is_empty() && !personal.contains(&t.lower) {
+                    if let Some(n) = next.filter(|n| {
+                        !t.last
+                            && n.raw.starts_with(char::is_uppercase)
+                            && n.readings.is_empty()
+                            && valid_word(n.raw)
+                            && &text[t.end..n.start] == " "
+                            && !personal.contains(n.raw)
+                            && !personal.contains(&n.lower)
+                            && !self.speller.accepts(n.raw)
+                    }) {
+                        let first = title(t.raw);
+                        if self
+                            .lexicon
+                            .analyze(&first)
+                            .iter()
+                            .any(|r| r.pos.starts_with("NNP"))
+                        {
+                            let mut values = self
+                                .speller
+                                .phrases
+                                .replacements(&text[t.start..n.end], &self.speller);
+                            values.retain(|s| {
+                                s.split_once(' ').is_some_and(|(a, b)| {
+                                    a == first && b.starts_with(char::is_uppercase) && b != n.raw
+                                })
+                            });
+                            if values.len() == 1 {
+                                emit(
+                                    t.start..n.end,
+                                    "EN_MULTITOKEN_SPELLING_TWO",
+                                    "TYPOS",
+                                    m("spelling"),
+                                    values,
+                                );
+                            }
+                        }
+                    }
+                }
+                emit(
+                    span.clone(),
+                    "UPPERCASE_SENTENCE_START",
+                    "CASING",
+                    m("incorrect_case"),
+                    vec![title(t.raw)],
+                );
+            }
+            if !ru && matches!(t.lower.as_str(), "a" | "an") {
+                if let Some(n) = next.filter(|n| valid_word(n.raw)) {
+                    let Some(sound) = crate::native::vowel_sound(n) else {
+                        continue;
+                    };
+                    let target = if sound { "an" } else { "a" };
+                    if t.lower != target {
+                        let choice = if t.raw.starts_with(char::is_uppercase) {
+                            title(target)
+                        } else {
+                            target.into()
+                        };
+                        emit(
+                            span.clone(),
+                            "EN_A_VS_AN",
+                            "MISC",
+                            &format!("Use “{choice}” before this sound."),
+                            vec![choice],
+                        );
+                    }
+                }
+            }
+            if personal.contains(&t.lower) || personal.contains(t.raw) {
+                continue;
+            }
+            if ru && !t.last {
+                if let Some(n) = next.filter(|n| {
+                    &text[t.end..n.start] == " "
+                        && !personal.contains(&n.lower)
+                        && !personal.contains(n.raw)
+                }) {
+                    let half = t.lower == "пол"
+                        && crate::compounds::half(&self.lexicon, &n.lower)
+                        && n.readings.iter().any(|r| {
+                            matches!(
+                                r.lemma.as_str(),
+                                "яблоко"
+                                    | "лимон"
+                                    | "апельсин"
+                                    | "огурец"
+                                    | "луковица"
+                                    | "ананас"
+                                    | "арбуз"
+                                    | "абрикос"
+                                    | "литр"
+                                    | "лист"
+                                    | "ложка"
+                            )
+                        });
+                    if half
+                        || crate::compounds::shade_pair(
+                            &self.lexicon,
+                            &t.lower,
+                            n,
+                            tokens.get(i + 2),
+                        )
+                    {
+                        emit(
+                            t.start..n.end,
+                            "LR_RU_JOIN_HYPHEN",
+                            "TYPOS",
+                            "Проверьте написание через дефис.",
+                            vec![format!("{}-{}", t.raw, n.raw)],
+                        );
+                    }
+                }
+            }
+            if self.speller.accepts(&w)
+                || (!ru && w.ends_with("'d") && t.has("VBN"))
+                || (!ru
+                    && w.strip_suffix("'s")
+                        .is_some_and(|base| self.speller.accepts(base)))
+                || (ru
+                    && w.contains('-')
+                    && crate::compounds::accepts(&self.lexicon, &w.to_lowercase()))
+            {
+                continue;
+            }
+            if cache.len() >= 256 && !cache.contains_key(t.raw) {
+                return Err("distinct misspelling limit");
+            }
+            let replacements = cache
+                .entry(t.raw)
+                .or_insert_with(|| {
+                    if ru && w.contains('-') {
+                        let values =
+                            crate::compounds::corrections(&self.lexicon, &self.speller, &w);
+                        if !values.is_empty() {
+                            return values;
+                        }
+                    }
+                    if ru {
+                        if t.lower
+                            .strip_prefix("пол")
+                            .is_some_and(|s| crate::compounds::half(&self.lexicon, s))
+                        {
+                            if let Some((offset, _)) = w.char_indices().nth(3) {
+                                return vec![format!("{}-{}", &w[..offset], &w[offset..])];
+                            }
+                        }
+                    }
+                    let mut words = self.speller.replacements(&w);
+                    if ru && t.readings.is_empty() {
+                        if let Some(form) =
+                            crate::agreement::verb_spelling(&t.lower, &self.lexicon, &self.speller)
+                        {
+                            let form = if w == w.to_uppercase() {
+                                form.to_uppercase()
+                            } else if w.starts_with(char::is_uppercase) {
+                                title(&form)
+                            } else {
+                                form
+                            };
+                            words.retain(|v| *v != form);
+                            words.insert(0, form);
+                            words.truncate(20);
+                        }
+                    }
+                    words
+                })
+                .clone();
+            emit(
+                span,
+                if ru {
+                    "MORFOLOGIK_RULE_RU_RU"
+                } else {
+                    "MORFOLOGIK_RULE_EN_US"
+                },
+                "TYPOS",
+                m("spelling"),
+                replacements,
+            );
+        }
+        crate::native::pairs(tokens, ru, out);
+        Ok(())
+    }
+}

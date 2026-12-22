@@ -1,0 +1,30 @@
+<rules>
+  <category id="GRAMMAR" name="Grammar">
+    <rule id="LR_EN_MOTION_INTO">
+      <pattern>
+        <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">climb|jump|step|leap|walk|run|rush|crawl|sneak|slip|slide|dive|fall|drive|swim|hop|stumble|march|wander|hurry|dash|race|sprint|dart|creep|stride|shuffle|stroll|tumble|plunge|burst<exception scope="previous" regexp="yes">a|an|the|his|her|my|our|their|your</exception></token>
+        <marker><token spacebefore="yes">in</token><token spacebefore="yes">to</token></marker>
+        <token regexp="yes">the|a|an|my|your|his|her|our|their|this|that</token>
+        <token postag="JJ.*|VBN|VBG" postag_regexp="yes" min="0" max="2"/>
+        <token inflected="yes" regexp="yes" postag="NN.*" postag_regexp="yes">boat|canoe|kayak|ship|car|van|truck|bus|cab|taxi|train|carriage|wagon|seat|bed|pool|pond|lake|river|sea|water|ocean|room|kitchen|office|house|building|cabin|tent|hall|hallway|garden|yard|forest|woods|cave|tunnel|shop|store|box|shelter|elevator|lift|apartment|bedroom|bathroom|garage|barn|attic|cellar|basement|street|park|field|courtyard|village|town|city|school|library|passage|passageway|corridor|foyer|lobby|doorway|alley|archway|station|terminal|museum|theater|theatre|restaurant|caf[eé]|cafeteria|hotel|inn|bar|pub|bakery|market|bag|sack|basket|crate|suitcase|trunk|compartment|bunk|berth
+          <!-- A noun used as a modifier is not the destination ("the hotel manager"). -->
+          <exception scope="next" postag="NN.*" postag_regexp="yes" regexp="yes" negate="yes">in|by|on|at|over|under|outside|inside|after|before|near|today|yesterday|tomorrow</exception>
+        </token>
+      </pattern>
+      <message>For movement to the inside of a place, use <suggestion>into</suggestion>.</message>
+    </rule>
+    <rule id="LR_EN_COUNT_NOUN">
+      <pattern>
+        <token regexp="yes">two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[2-9]|[1-9][0-9]{1,2}<exception scope="previous" regexp="yes">\.|,|:|/|#|chapter|page|version|number|model|part|section|type|level|grade|size|no</exception></token>
+        <marker>
+          <token postag="NN|NN:UN" postag_regexp="yes" regexp="yes" case_sensitive="yes" spacebefore="yes">[a-z]{3,}
+            <exception postag="NNP.*|CD|JJ.*" postag_regexp="yes"/>
+            <exception regexp="yes">fish|sheep|deer|salmon|trout|aircraft|series|species|bison|moose|swine|means|head|foot|stone|dozen|score|hundred|thousand|million|billion|trillion|percent|yen|quid|euro|pound|mile|yard|meter|metre|inch|ton|pair|data|news|information|equipment|staff|people|personnel|police|capital|water|time|money|space|work|paper|wood|iron|glass|fruit|food|bread|coffee|rice|sugar|sand|gold|steel|silver|traffic|research|advice</exception>
+          </token>
+        </marker>
+        <token regexp="yes">[.!?;]|from|through|under|with|on|into|in|across|near|beside|by|at|behind|outside|inside|between|were|are</token>
+      </pattern>
+      <message>After this number, consider using the plural: <suggestion><match no="2" postag="NNS"/></suggestion>.</message>
+    </rule>
+  </category>
+</rules>

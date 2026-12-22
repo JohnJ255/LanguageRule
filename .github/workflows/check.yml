@@ -1,0 +1,39 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, SHA-1 and SHA-256
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -B tools/release_check.py
+      - run: cargo fmt --all -- --check
+      - run: python3 -B -m unittest discover -s tools -f
+      - run: python3 -B -m unittest discover -s tests -f
+      - run: docker build --target core-test -t proof-core-test .
+      - run: docker build --build-arg DATA=independent -t proof-independent .
+      - run: python3 -B tests/service.py --independent
+      - run: docker build --target test -t proof-test .
+      - run: docker build -t proof-local:6.8 .
+      - run: python3 -B tests/service.py
+      - run: python3 -B tests/prose.py --require-clean --min-fixes 32
+      - run: python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --details
+      - run: python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --details
+      - run: python3 -B tests/prose.py --corpus holdout --min-fixes 30 --max-alerts 1 --details
+      - run: python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --details
+      - run: python3 -B tests/prose.py --corpus preview --min-fixes 24 --max-alerts 1 --details
+      - run: python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --max-alerts 1 --details
+      - run: python3 -B tests/prose.py --corpus field --min-fixes 21 --max-alerts 2 --details
+      - run: docker run --rm --network=none --memory=544m --memory-swap=768m proof-local:6.8 --coverage
+      - run: docker build --target replay -t proof-replay .
+      - name: Check the 39 English XML rows independently against their own annotations
+        env:
+          ROWS: "en:117,en:522,en:2242,en:2243,en:2267,en:2268,en:2269,en:2660,en:3061,en:3064,en:3777,en:3821,en:3823,en:3833,en:3834,en:4337,en:4779,en:5176,en:5177,en:5178,en:5179,en:5180,en:5241,en:5296,en:5297,en:5304,en:5305,en:5306,en:5307,en:5308,en:5309,en:5310,en:5311,en:5312,en:5313,en:5314,en:5315,en:5316,en:5317"
+        run: |
+          docker run --rm --network=none --memory=544m --memory-swap=768m proof-replay \
+            --strict --isolate --as-of=2014-01-01 --rows="$ROWS"

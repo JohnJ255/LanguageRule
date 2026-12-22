@@ -1,0 +1,14 @@
+**
+!Cargo.toml
+!Cargo.lock
+!tools/
+!tools/import_resources.py
+!tools/check_resources.py
+!src/
+!src/**
+!tests/
+!tests/**
+!examples/
+!examples/**
+!languages/
+!languages/**

@@ -1,0 +1,3 @@
+# Explicit spelling permissions are not productive morphology.
+Витёк
+Витьком

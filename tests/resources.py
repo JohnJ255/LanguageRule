@@ -1,0 +1,92 @@
+"""Repeatable no-swap envelope probe. Synthetic requests only; cgroup v2."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+import time
+from urllib.parse import urlencode
+from urllib.request import build_opener, ProxyHandler
+
+from service import docker
+
+SAMPLES = {
+    "ru": ("ru-RU", "книга", "книги", "На улице шёл дождь. В окне горел свет. ", "Вот ашибка."),
+    "en": ("en-US", "children", "child", "It was a quiet day. ", "A speling mistake."),
+}
+
+
+def measure(codes, memory, morphology, seconds):
+    args = ["--morphology-only"] if morphology else []
+    languages = codes.split(",")
+    start = time.monotonic()
+    cid = docker("run", "--rm", "-d", "--read-only", "--pull=never", "--cpus=.6",
+                 f"--memory={memory}m", f"--memory-swap={memory}m",
+                 "-e", "PROOF_BIND=0.0.0.0", "-e", "EXPERIMENTAL_PARTIAL_CHECK=1",
+                 "-e", "PROOF_LANGUAGES=" + codes, "-p", "127.0.0.1::8010", "-p", "127.0.0.1::8011",
+                 "proof-local:6.8", *args)
+    try:
+        urls = ["http://" + docker("port", cid, str(port)) for port in (8010, 8011)]
+
+        def query(n):
+            code = languages[n % len(languages)]
+            locale, word, expected, paragraph, mistake = SAMPLES[code]
+            body = None
+            action = (n // len(languages)) % 4
+            if morphology or action == 0:
+                url = urls[1] + "/forms?" + urlencode(dict(word=word, language=code))
+            else:
+                text = paragraph * (9000 // len(paragraph) if action == 1 else 1)
+                text += mistake + " " + str(n)
+                url = urls[0] + "/v2/check"
+                body = urlencode(dict(text=text, language=locale, enabledOnly="false",
+                                      disabledRules="MissingYO")).encode()
+            before = time.monotonic()
+            with build_opener(ProxyHandler({})).open(url, data=body, timeout=25) as response:
+                result = json.load(response)
+            if body is None:
+                assert expected in result["forms"]
+            else:
+                assert any(m["rule"]["id"].startswith("MORFOLOGIK") for m in result["matches"])
+            return (time.monotonic() - before) * 1000
+
+        while True:
+            try:
+                query(0)
+                break
+            except OSError:
+                if time.monotonic() - start > 30:
+                    raise
+                time.sleep(.1)
+        cold = time.monotonic() - start
+        if not morphology:
+            with build_opener(ProxyHandler({})).open(urls[0] + "/v2/languages", timeout=10) as response:
+                assert sorted(item["code"] for item in json.load(response)) == sorted(languages)
+        times = []
+        deadline = time.monotonic() + seconds
+        with ThreadPoolExecutor(2) as pool:
+            while len(times) < 8 or time.monotonic() < deadline:
+                times.extend(pool.map(query, range(len(times), len(times)+2)))
+        times.sort()
+        metrics = docker("exec", cid, "cat", "/sys/fs/cgroup/memory.current",
+                         "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.swap.peak",
+                         "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.events").splitlines()
+        stats = dict(item.split() for item in metrics[3:])
+        assert metrics[2] == "0" and stats["oom_kill"] == "0"
+        print(codes, "morph" if morphology else "full", f"limit={memory}MiB",
+              f"cold={cold:.2f}s", f"n={len(times)}", f"current={int(metrics[0])/2**20:.2f}MiB",
+              f"peak={int(metrics[1])/2**20:.2f}MiB", f"cpu={int(stats['usage_usec'])/1e6:.2f}s",
+              f"p50={times[math.ceil(len(times)*.50)-1]:.2f}ms",
+              f"p95={times[math.ceil(len(times)*.95)-1]:.2f}ms", "swap=0",
+              "limit_hits=" + stats["max"], flush=True)
+    finally:
+        docker("stop", "-t", "2", cid)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seconds", type=int, default=15)
+    parser.add_argument("--memory", type=int, default=160)
+    parser.add_argument("--codes", choices=["ru", "en", "ru,en"], default="ru,en")
+    parser.add_argument("--morphology-only", action="store_true")
+    opts = parser.parse_args()
+    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds)

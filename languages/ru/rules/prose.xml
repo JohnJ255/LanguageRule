@@ -1,0 +1,17 @@
+<rules>
+  <category id="GRAMMAR" name="Грамматика">
+    <rule id="LR_RU_VSE_RAVNO">
+      <pattern><token regexp="yes">вс[её][-‐‑]равно</token></pattern>
+      <message>Наречное сочетание пишется раздельно: <suggestion>всё равно</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_TEM_NE_MENEE">
+      <pattern>
+        <token postag="SENT_START"/>
+        <marker><token>те</token><token>мне</token><token>менее</token></marker>
+        <token>,</token>
+        <token regexp="yes">сегодня|вчера|завтра|сейчас|на|в</token>
+      </pattern>
+      <message>Если это союз, напишите <suggestion>тем не менее</suggestion>.</message>
+    </rule>
+  </category>
+</rules>

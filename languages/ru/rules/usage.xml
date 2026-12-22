@@ -1,0 +1,111 @@
+<rules>
+  <unification feature="possessive_head">
+    <equivalence type="m"><token postag="ADJ:(MPR|Posit):Masc:.*|NN:.*:Masc:Sin:.*" postag_regexp="yes"/></equivalence>
+    <equivalence type="f"><token postag="ADJ:(MPR|Posit):Fem:.*|NN:.*:Fem:Sin:.*" postag_regexp="yes"/></equivalence>
+    <equivalence type="n"><token postag="ADJ:(MPR|Posit):Neut:.*|NN:.*:Neut:Sin:.*" postag_regexp="yes"/></equivalence>
+    <equivalence type="p"><token postag="ADJ:(MPR|Posit):PL:.*|NN:.*:PL:.*" postag_regexp="yes"/></equivalence>
+  </unification>
+  <unification feature="possessive_case">
+    <equivalence type="n"><token postag=".*:Nom" postag_regexp="yes"/></equivalence>
+    <equivalence type="g"><token postag=".*:R" postag_regexp="yes"/></equivalence>
+    <equivalence type="d"><token postag=".*:D" postag_regexp="yes"/></equivalence>
+    <equivalence type="a"><token postag=".*:V" postag_regexp="yes"/></equivalence>
+    <equivalence type="i"><token postag=".*:T" postag_regexp="yes"/></equivalence>
+    <equivalence type="p"><token postag=".*:P" postag_regexp="yes"/></equivalence>
+  </unification>
+  <category id="GRAMMAR" name="Грамматика">
+    <rule id="LR_RU_WHOSE_PARTICLE">
+      <pattern>
+        <unify>
+          <feature id="possessive_head"/>
+          <feature id="possessive_case"/>
+          <marker>
+            <token inflected="yes" postag="ADJ:MPR:.*" postag_regexp="yes">чей<exception regexp="yes">чь[её]</exception></token>
+            <unify-ignore><token spacebefore="yes">то</token></unify-ignore>
+          </marker>
+          <token spacebefore="yes" postag="ADJ:Posit:.*" postag_regexp="yes" min="0" max="2"/>
+          <token spacebefore="yes" postag="NN:(Anim|Inanim):.*" postag_regexp="yes"><exception inflected="yes">быть</exception></token>
+        </unify>
+      </pattern>
+      <message>Если речь о неопределённом владельце, присоедините частицу через дефис: <suggestion>\1-\2</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_TURN_DIRECTION">
+      <pattern>
+        <token inflected="yes" postag="VB:.*" postag_regexp="yes" regexp="yes">свернуть|сворачивать|повернуть|поворачивать|повернуться|поворачиваться|развернуться|разворачиваться|шагнуть|шагать|отойти|отступить|сдвинуться|качнуться</token>
+        <marker>
+          <token spacebefore="yes">на</token>
+          <token regexp="yes" spacebefore="yes">право|лево<exception scope="next" postag="NN:.*|ADJ:.*|PT:.*|VB:INF:.*" postag_regexp="yes"/></token>
+        </marker>
+      </pattern>
+      <message>Если указано направление движения, наречие пишется слитно: <suggestion>\2\3</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_NEVER_ONCE">
+      <pattern>
+        <marker><token case_sensitive="yes" regexp="yes">[Нн]е</token></marker>
+        <token spacebefore="yes">разу</token>
+        <token min="0" max="2" regexp="yes" spacebefore="yes">я|ты|он|она|оно|мы|вы|они|никто|никому|мне|тебе|ему|ей|нам|вам|им|ещ[её]|даже|так|и|больше</token>
+        <token spacebefore="yes">не</token>
+        <token spacebefore="yes" postag="VB:.*|ADJ:Short:.*" postag_regexp="yes"/>
+      </pattern>
+      <message>В сочетании «ни разу» отрицание при сказуемом усиливается частицей <suggestion>ни</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_NEGATED_TIME">
+      <pattern>
+        <token regexp="yes">я|мы|он|она|ты|вы|они|никто|ничто|нас|них|вас</token>
+        <marker><token>не</token><token spacebefore="yes">когда</token></marker>
+        <token>не</token>
+        <token postag="VB:(Real|Past|Fut):.*" postag_regexp="yes">
+          <exception regexp="yes">надо|нужно|хочется|следует|стоит</exception>
+          <exception scope="next" regexp="yes">,|а|но</exception>
+        </token>
+      </pattern>
+      <message>Если речь об отсутствии действия в любое время, напишите <suggestion>никогда</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_NEGATED_LOOK">
+      <pattern>
+        <marker><token>несмотря</token></marker>
+        <or>
+          <token>по<exception scope="next" negate="yes">сторонам</exception></token>
+          <token>под<exception scope="next" negate="yes">ноги</exception></token>
+          <token regexp="yes">вперёд|вперед|вверх|вниз|назад|вокруг</token>
+        </or>
+      </pattern>
+      <message>Если имеется в виду направление взгляда, «не» пишется отдельно: <suggestion>не смотря</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_INDEFINITE_PARTICLE">
+      <pattern>
+        <token inflected="yes" regexp="yes">кто|что|чей|какой|который|каков|сколько|где|когда|куда|откуда|как|зачем|почему</token>
+        <token regexp="yes" spacebefore="yes">нибудь|либо<exception scope="next" regexp="yes">то|это|он|она|вы|ты|я|мы|они</exception></token>
+      </pattern>
+      <message>Проверьте написание частицы через дефис: <suggestion>\1-\2</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_COMPOUND_PREPOSITION">
+      <pattern>
+        <marker><token>из</token><token regexp="yes" spacebefore="yes">за|под</token></marker>
+        <token postag="(NN|ADJ|PNN):.*" postag_regexp="yes"/>
+      </pattern>
+      <message>Составной предлог пишется через дефис: <suggestion>\1-\2</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_EMPHATIC_PARTICLE">
+      <pattern>
+        <marker><token>наконец</token><token spacebefore="yes">то</token></marker>
+        <token postag_regexp="yes" postag="VB:.*|PNN:.*|PREP|PARTICLE"/>
+      </pattern>
+      <message>Если это усилительная частица, поставьте дефис: <suggestion>\1-\2</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_DOUBLE_COMPARATIVE">
+      <pattern>
+        <token>более<exception scope="previous" regexp="yes">тем|не|чем</exception></token>
+        <token postag="ADJ:Comp"><exception postag="PREP"/></token>
+      </pattern>
+      <message>У прилагательного уже есть сравнительная степень. Попробуйте убрать «более»: <suggestion>\2</suggestion>.</message>
+    </rule>
+    <rule id="LR_RU_HALF_DURATION">
+      <pattern>
+        <token>пол</token>
+        <token regexp="yes" spacebefore="yes">года|месяца|недели|минуты|секунды|дня|ночи|часа|века</token>
+      </pattern>
+      <message>Здесь «пол» пишется слитно с единицей времени: <suggestion>\1\2</suggestion>.</message>
+    </rule>
+  </category>
+</rules>
