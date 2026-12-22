@@ -11,7 +11,8 @@ from urllib.request import build_opener, ProxyHandler
 from service import docker
 
 MIN_PAIRS = {"prose": 32, "validation": 24, "transfer": 20, "holdout": 30,
-             "generalization": 32, "preview": 24, "acceptance": 16, "field": 24}
+             "generalization": 32, "preview": 24, "acceptance": 16, "field": 24,
+             "frontier": 30}
 
 
 def pairs(corpus):

@@ -1,4 +1,7 @@
 # LanguageRule
+
+[English documentation](Readme_EN.md) · Русский
+
 Rust version of LanguageTool
 
 **Независимый проект, не официальный порт LanguageTool.** Поддерживает
@@ -68,9 +71,13 @@ docker build --build-arg DATA=independent -t proof-independent .
 docker build -t proof-local:6.8 .
 ```
 
-Для английского словаря многословных имён нужны три дополнительных файла
-из того же архива. Если используете старый внешний каталог данных, повторите
-импорт в новую папку. При сборке образа импорт выполняется автоматически.
+Во втором случае [импортёр](tools/import_resources.py) при сборке получает
+архив LanguageTool 6.8 с [Maven Central](https://repo.maven.apache.org/maven2/org/languagetool/languagetool-standalone/6.8/).
+Из него извлекаются словари, правила, вспомогательные списки, сообщения
+и уведомления. [Проверяются](tools/check_resources.py) состав и контрольные
+суммы 65 файлов. Java-классы не запускаются. На этапе вычитки ничего
+скачивать не нужно. Для старого каталога данных повторите импорт в новую
+папку: словарю многословных имён нужны три дополнительных файла.
 
 Запуск второго варианта (для первого замените имя образа на `proof-independent`):
 
@@ -140,17 +147,29 @@ python3 -B tests/prose.py --corpus holdout --min-fixes 30 --max-alerts 1 --detai
 python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --details
 python3 -B tests/prose.py --corpus preview --min-fixes 24 --max-alerts 1 --details
 python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus field --min-fixes 21 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus field --min-fixes 24 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus frontier --min-fixes 24 --require-clean --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
-Первые семь наборов пар проверяются как регрессии. Для `holdout` учитывается
+Первые восемь наборов пар проверяются как регрессии. Для `holdout` учитывается
 рекомендация `cafe` → `café`, для `preview` — замечание о запятой после
 вводного оборота в английском. В `acceptance` исправлены 32 ошибки из 32,
 на контрольных фразах осталась одна рекомендация о запятой.
-На новом наборе `field` удалось исправить 44 из 48 ошибок, из них 43 первым
-вариантом. Это не оценка точности на произвольных текстах.
-См. [отчёт с пропусками, ложными замечаниями и сравнением](docs/quality-field.md).
+В `field` восстановлены 48 из 48 предложений, на контрольных фразах остались
+два прежних замечания. В новом `frontier` исправлено 50 из 60 фраз,
+49 первым вариантом. Это не оценка точности на произвольных текстах.
+См. [сравнение с LanguageTool и разбор оставшихся расхождений](docs/parity.md).
+
+Дополнительно можно сравнить два уже запущенных локальных сервиса:
+
+```sh
+python3 -B tests/compare_lt.py --reference-port 8081 --candidate-port 8010 --corpus all
+```
+
+Первый порт — отдельный эталонный LanguageTool 6.8, второй — LanguageRule.
+Скрипт передаёт только синтетические фразы на `127.0.0.1`. Он не скачивает
+и не запускает сервисы. Эталон не нужен для библиотеки, Docker-сборки и CI.
 
 Подробности, запуск без Docker и добавление собственных проверок — в
 [руководстве разработчика](CONTRIBUTING.md). Методика и прежние замеры —

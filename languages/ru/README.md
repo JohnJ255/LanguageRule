@@ -1,5 +1,7 @@
 # Russian / ru-RU
 
+[English documentation](Readme_EN.md) · [Описание пакетов](../README.md)
+
 Original additions here: LGPL-2.1-or-later. spelling.txt contains exact
 capitalized personal-name forms, **not** a global ё→е permission.
 Imported 6.8 resources are separate. The upstream Russian grammar bears

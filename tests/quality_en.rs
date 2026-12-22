@@ -11,6 +11,36 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
     let check = |text: &str| en.check(text, &HashSet::new(), &HashSet::new()).unwrap();
     for (id, text, span, replacement) in [
         (
+            "LR_FALLBACK_EN_CONTROL",
+            "I wanted leave before sunset.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "The children wanted leave after dark.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "“He wants leave at dawn!” she said.",
+            "leave",
+            "to leave",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "They want return before daybreak.",
+            "return",
+            "to return",
+        ),
+        (
+            "MISSING_TO_BEFORE_A_VERB",
+            "I wanted arrive after midnight.",
+            "wanted arrive",
+            "wanted to arrive",
+        ),
+        (
             "HAVE_PART_AGREEMENT",
             "After lunch we had drank all our tea.",
             "drank",
@@ -210,6 +240,37 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
             "{text}: {hits:?}"
         );
     }
+    for text in [
+        "He wanted leave to visit his parents.",
+        "We wanted leave from work.",
+        "They requested leave before sunset.",
+        "He wanted paid leave before sunrise.",
+        "She wanted sick leave after the operation.",
+        "The employee wanted leave after dark.",
+        "His manager said he wanted leave before dawn.",
+        "She wanted leave for a family emergency.",
+        "I wanted leave before my wedding.",
+        "He wanted leave before Monday.",
+        "I wanted leave before sunrise to see a doctor.",
+        "The soldiers wanted leave at dusk.",
+        "They wanted leave.",
+        "I wanted a return ticket before sunset.",
+        "They wanted to leave before daybreak.",
+    ] {
+        let hits = check(text);
+        assert!(
+            hits.iter().all(|m| !matches!(
+                m.rule.id.as_str(),
+                "LR_FALLBACK_EN_CONTROL" | "MISSING_TO_BEFORE_A_VERB"
+            )),
+            "{text}: {hits:?}"
+        );
+    }
+    let hints = check("She wants leave after sunset.");
+    assert!(hints
+        .iter()
+        .any(|m| m.rule.id == "LR_FALLBACK_EN_CONTROL"
+            && m.message.contains("permission or time off")));
     // A second VBN is not itself a reason to reject the original form.
     for text in [
         "She drank all her juice.",

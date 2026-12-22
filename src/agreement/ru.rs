@@ -33,7 +33,7 @@ pub(super) fn past_plural(verb: &Token, lex: &Lexicon) -> Option<String> {
 // Initial locative phrases can license agreement with a subject *after*
 // the predicate. Some spatial prepositions double as adverbs, so the
 // caller also has to verify the case of their nominal complement.
-pub(super) fn postposed_case(prep: &Token) -> Option<&'static str> {
+fn postposed_case(prep: &Token) -> Option<&'static str> {
     match prep.lower.as_str() {
         "на" | "в" | "во" => Some(":P"),
         "до" | "около" | "из" | "из-за" | "у" | "возле" | "от" | "с" | "со" => {
@@ -45,9 +45,157 @@ pub(super) fn postposed_case(prep: &Token) -> Option<&'static str> {
         {
             Some(":R")
         }
-        "над" | "под" | "за" | "перед" => Some(":T"),
+        "над" | "под" | "за" | "перед" | "надо" | "подо" | "передо" | "между" => {
+            Some(":T")
+        }
+        "по" => Some(":D"),
         _ => None,
     }
+}
+
+// Check number, gender and case against one noun reading. In oblique
+// phrases a cardinal takes a plural head; "обеим" and "обоим" also
+// constrain the lexical gender even though the head is plural.
+fn locative_head(
+    r: &super::Reading,
+    case: &str,
+    numeral: Option<&Token>,
+    adj: Option<&Token>,
+) -> bool {
+    if !r.pos.starts_with("NN:") || !r.pos.ends_with(case) {
+        return false;
+    }
+    let mut fields = r.pos.rsplit(':').skip(1);
+    let (Some(number), Some(gender)) = (fields.next(), fields.next()) else {
+        return false;
+    };
+    let feature = if number == "PL" { "PL" } else { gender };
+    numeral.is_none_or(|n| {
+        number == "PL"
+            && n.readings.iter().any(|nr| {
+                nr.pos == "NumC:D"
+                    || (matches!(nr.lemma.as_str(), "два" | "оба")
+                        && nr.pos.ends_with(":D")
+                        && nr.pos.split(':').nth(1) == Some(gender))
+            })
+    }) && adj.is_none_or(|a| {
+        a.readings.iter().any(|ar| {
+            ar.pos.starts_with("ADJ:")
+                && ar.pos.ends_with(case)
+                && ar.pos.split(':').nth(2) == Some(feature)
+        })
+    })
+}
+
+// Accept a single genitive dependent, optionally modified. Only relational
+// heads can take it; never swallow a free-standing noun as extra context.
+fn genitive_dependent(words: &[Token]) -> bool {
+    let (adj, head) = match words {
+        [noun] => (None, noun),
+        [modifier, noun] => (Some(modifier), noun),
+        _ => return false,
+    };
+    head.readings
+        .iter()
+        .any(|r| locative_head(r, ":R", None, adj))
+}
+
+fn locative_group(prep: &Token, words: &[Token], case: &str) -> bool {
+    // For personal pronouns case precedes person, unlike the final
+    // field of a noun. "Между" needs a plural or coordinated object;
+    // coordination is deliberately outside this bounded pattern.
+    if let [pronoun] = words {
+        if case != ":D"
+            && pronoun.readings.iter().any(|r| {
+                r.pos.starts_with("PNN:")
+                    && (prep.lower != "между" || r.pos.starts_with("PNN:PL:"))
+                    && r.pos.rsplit_once(':').is_some_and(|(prefix, person)| {
+                        prefix.ends_with(case)
+                            && matches!(person, "P1" | "P2" | "P3")
+                            && (person != "P3" || pronoun.lower.starts_with('н'))
+                    })
+            })
+        {
+            return true;
+        }
+    }
+    let (numeral, words) = match words {
+        [n, more @ ..] if case == ":D" && n.has("Num") => (Some(n), more),
+        _ => (None, words),
+    };
+    let (adj, words) = match words {
+        [a, more @ ..] if !more.is_empty() && a.has("ADJ:") => (Some(a), more),
+        _ => (None, words),
+    };
+    let Some((head, rest)) = words.split_first() else {
+        return false;
+    };
+    head.readings.iter().any(|r| {
+        if !locative_head(r, case, numeral, adj)
+            || (prep.lower == "между" && !r.pos.ends_with(":PL:T"))
+        {
+            return false;
+        }
+        let relational = matches!(
+            r.lemma.as_str(),
+            "сторона"
+                | "край"
+                | "берег"
+                | "склон"
+                | "обочина"
+                | "бок"
+                | "центр"
+                | "окраина"
+                | "угол"
+                | "граница"
+                | "периметр"
+                | "дно"
+                | "поверхность"
+                | "стена"
+                | "крыша"
+                | "вершина"
+                | "подножие"
+                | "конец"
+                | "середина"
+        );
+        // A dative after "по" can equally express time, instruction or
+        // attribution ("по словам ..."); limit it to spatial nouns.
+        if case == ":D"
+            && !relational
+            && !matches!(
+                r.lemma.as_str(),
+                "дорога"
+                    | "улица"
+                    | "тропа"
+                    | "площадь"
+                    | "двор"
+                    | "поле"
+                    | "мост"
+                    | "сад"
+                    | "лес"
+                    | "река"
+                    | "вода"
+                    | "небо"
+                    | "зал"
+                    | "комната"
+            )
+        {
+            return false;
+        }
+        rest.is_empty() || relational && genitive_dependent(rest)
+    })
+}
+
+pub(super) fn postposed_predicate<'s, 't>(ts: &'s [Token<'t>]) -> Option<&'s [Token<'t>]> {
+    let (prep, phrase) = ts.split_first()?;
+    let case = postposed_case(prep)?;
+    // At most numeral + adjective + head + adjective + genitive.
+    for (index, word) in phrase.iter().take(6).enumerate().skip(1) {
+        if word.has("VB:Past:") && locative_group(prep, &phrase[..index], case) {
+            return Some(&phrase[index..]);
+        }
+    }
+    None
 }
 
 // Even an intransitive predicate can govern an accusative of duration

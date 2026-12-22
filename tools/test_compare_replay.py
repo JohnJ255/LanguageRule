@@ -6,6 +6,16 @@ from compare_replay import compare, summary
 
 
 class Audit(unittest.TestCase):
+    def test_isolation_requires_explicit_direction_and_matching_clock(self):
+        normal = ["case ru:1 X MCF", "ru calendar=2026-12-01", "ru cold=1s n=3 p50=1us"]
+        separate = ["mode: isolated XML rows with native checks", "case ru:1 X CBN", *normal[1:]]
+        changes = compare(normal, separate, diagnose_isolation=True)
+        self.assertEqual(changes["ru", "X"], Counter(MC=1, CB=1, FN=1))
+        for a, b in [(normal, normal), (separate, normal), (separate, separate),
+                     (normal, [*separate, "ru calendar=2026-12-02"])]:
+            with self.assertRaises(ValueError):
+                compare(a, b, diagnose_isolation=True)
+
     def test_shared_id_keeps_positions_and_separates_span_from_repair(self):
         totals = ["en cold=1s n=7 p50=1us", "ru cold=2s n=1 p50=2us"]
         old = ["case en:12 SAME CNt", "case en:13 SAME RBFC", "case ru:2 SAME F", *totals]

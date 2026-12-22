@@ -4,6 +4,7 @@ use crate::{morphology::title, Finding, Lexicon, Reading, Replacement, Token};
 use std::collections::{BTreeSet, HashMap};
 
 mod control;
+mod infinitive;
 mod perfect;
 mod ru;
 
@@ -262,33 +263,9 @@ fn nominative(reading: &Reading) -> Option<&str> {
 // Locative phrase + past predicate + postposed subject. The transitive
 // case is unsafe if the following noun could be a direct object.
 fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
-    let [prep, phrase @ ..] = ts else {
+    let Some([verb, tail @ ..]) = ru::postposed_predicate(ts) else {
         return;
     };
-    let Some(case) = ru::postposed_case(prep) else {
-        return;
-    };
-    let phrase = match phrase {
-        [adj, more @ ..]
-            if adj
-                .readings
-                .iter()
-                .any(|r| r.pos.starts_with("ADJ:") && r.pos.ends_with(case)) =>
-        {
-            more
-        }
-        _ => phrase,
-    };
-    let [place, verb, tail @ ..] = phrase else {
-        return;
-    };
-    if !place
-        .readings
-        .iter()
-        .any(|r| r.pos.starts_with("NN:") && r.pos.ends_with(case))
-    {
-        return;
-    }
     // Only the numeral one agrees with a singular head this way. In
     // particular, do not infer gender from a genitive after two or five.
     let (numeral, tail) = match tail {
@@ -332,7 +309,11 @@ fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
     if !after
         .iter()
         .all(|t| matches!(t.raw, "." | "!" | "?" | "…" | "»" | "”"))
-        || subject.has("VB:")
+        // A matching nominative adjective can disambiguate a noun
+        // from its infinitive homograph ("глубокая пропасть").
+        || subject.readings.iter().any(|r| {
+            r.pos.starts_with("VB:") && (adj.is_none() || !r.pos.starts_with("VB:INF:"))
+        })
         || subject.raw.starts_with(char::is_uppercase)
     {
         return;
@@ -528,6 +509,7 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
             sentence
         };
         postposed(ts, lex, out);
+        infinitive::check(ts, lex, out);
         let clause = match ts {
             [dash, rest @ ..] if matches!(dash.raw, "—" | "–" | "«") => rest,
             _ => ts,

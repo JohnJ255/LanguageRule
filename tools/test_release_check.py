@@ -30,7 +30,11 @@ class Preflight(unittest.TestCase):
                 release.verify_snapshot(data, files, "abc")
 
     def test_hidden_assets_cannot_reuse_a_permitted_name_or_extension(self):
+        for prefix in ("", "languages/", "languages/ru/", "languages/en/rules/"):
+            release.check_path(prefix + "Readme_EN.md", "100644", 123, current=True)
         for path, mode, size in [
+            ("languages/ru/Readme_EN.dict", "100644", 1),
+            ("languages/other/Readme_EN.md", "100644", 1),
             ("dictionary.dict", "100644", 1), ("keys.env", "100644", 1),
             ("languages/en/rules/grammar.xml", "100644", 1),
             ("src/module.rs", "120000", 9), ("src/module.rs", "160000", 9),

@@ -125,8 +125,8 @@ python3 -B tools/compare_replay.py before.log after.log --details --cases
 готовым предложениям. В диагностическом наборе `tests/validation.tsv`
 фиксируйте ошибки отдельно, не вырезая проблемные строки.
 Наборы `tests/transfer.tsv`, `tests/holdout.tsv`, `tests/generalization.tsv`
-и `tests/preview.tsv`, а также `tests/acceptance.tsv` после разбора ошибок
-стали регрессионными. Не подгоняйте движок под новый `tests/field.tsv`.
+и `tests/preview.tsv`, а также `tests/acceptance.tsv` и `tests/field.tsv` после
+разбора ошибок стали регрессионными. Не подгоняйте движок под новый `tests/frontier.tsv`.
 Сначала сравните версии на неизменных данных;
 при следующем разборе пропусков добавьте отдельные тесты на класс конструкций
 и составьте новый контрольный набор. Сохраняйте исходные пары и показатели.
@@ -134,7 +134,7 @@ python3 -B tools/compare_replay.py before.log after.log --details --cases
 Пример сравнения с ранее собранным локальным образом:
 
 ```sh
-python3 -B tests/prose.py --corpus field --details --compare-image proof-before --no-regressions
+python3 -B tests/prose.py --corpus frontier --details --compare-image proof-before --no-regressions
 ```
 
 Оба контейнера запускаются по очереди. Список пар проверяется на повторы
@@ -143,6 +143,11 @@ python3 -B tests/prose.py --corpus field --details --compare-image proof-before 
 на любой конкретной исправленной фразе. `--max-alerts` ограничивает суммарное
 число замечаний на чистых фразах кандидата, `--min-fixes` — минимум полных
 исправлений по каждому языку. Подробный вывод содержит номера строк и ID.
+Для измерения расхождений с настоящим локальным LanguageTool 6.8 используйте
+[сравнение по HTTP](docs/parity.md). Для анализа конфликтов одной версии есть
+отдельный режим `tools/compare_replay.py --diagnose-isolation`: сначала отчёт
+для всех активных элементов вместе, затем с `--isolate`. Не используйте
+сравнение разных режимов как прирост качества между версиями.
 Перед выпуском выполните [проверку истории и состава](docs/release.md).
 
 * Приложите синтетический воспроизводимый пример, команду, результат и

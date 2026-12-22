@@ -32,11 +32,18 @@ def read_report(lines):
     return (isolated, clock), rows
 
 
-def compare(before, after, *, cases=None):
+def compare(before, after, *, cases=None, diagnose_isolation=False):
     """Optional cases list receives (row, one-based example, id, from, to)."""
     mode, old = read_report(before)
     other_mode, new = read_report(after)
-    if mode != other_mode or old.keys() != new.keys():
+    # Different modes are meaningful only for a deliberately ordered
+    # combined -> isolated diagnosis. This is not a version comparison.
+    if diagnose_isolation:
+        if mode[0] or not other_mode[0]:
+            raise ValueError("expected combined then isolated report")
+    elif mode[0] != other_mode[0]:
+        raise ValueError("different modes")
+    if mode[1] != other_mode[1] or old.keys() != new.keys():
         raise ValueError("different modes, dates or row sets")
     changes = defaultdict(Counter)
     transitions = []
@@ -77,12 +84,16 @@ if __name__ == "__main__":
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--details", action="store_true")
+    parser.add_argument("--diagnose-isolation", action="store_true",
+                        help="compare combined vs isolated XML on the same build, not a version delta")
     parser.add_argument("--cases", action="store_true",
                         help="list changed XML rows and one-based example numbers, without text")
     opts = parser.parse_args()
     cases = [] if opts.cases else None
     with opts.before.open(encoding="utf-8") as before, opts.after.open(encoding="utf-8") as after:
-        changes = compare(before, after, cases=cases)
+        changes = compare(before, after, cases=cases, diagnose_isolation=opts.diagnose_isolation)
+    if opts.diagnose_isolation:
+        print("combined -> isolated: gains and losses refer to isolation, not releases")
     for key, example, rule, a, b in cases or ():
         print(f"changed {key} example={example} {rule} {a}->{b}")
     totals = defaultdict(Counter)

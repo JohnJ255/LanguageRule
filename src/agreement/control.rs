@@ -238,6 +238,68 @@ fn past_question(ts: &[Token], out: &mut Vec<Finding>) {
     }
 }
 
+// A bare motion verb can also be a noun after "want". A closed
+// time-of-day phrase suggests a departure or return. A date, duration,
+// purpose clause, or a work/permission context is not enough evidence.
+fn timed_motion(ts: &[Token], index: usize) -> bool {
+    let [_, _, motion, prep, time, rest @ ..] = &ts[index..] else {
+        return false;
+    };
+    if !motion.has("NN")
+        || !matches!(motion.lower.as_str(), "leave" | "return")
+        || !prep.has("IN")
+        || !matches!(prep.lower.as_str(), "before" | "after" | "at")
+        || !time.has("NN")
+        || !matches!(
+            time.lower.as_str(),
+            "dawn"
+                | "daybreak"
+                | "sunrise"
+                | "sunup"
+                | "sunset"
+                | "sundown"
+                | "dusk"
+                | "nightfall"
+                | "dark"
+        )
+        || rest
+            .first()
+            .is_some_and(|t| !matches!(t.raw, "." | "!" | "?" | "…" | "”" | "\""))
+    {
+        return false;
+    }
+    !ts[..=index]
+        .iter()
+        .rev()
+        .take(8)
+        .flat_map(|t| &t.readings)
+        .any(|r| {
+            matches!(
+                r.lemma.as_str(),
+                "work"
+                    | "job"
+                    | "staff"
+                    | "employee"
+                    | "employer"
+                    | "worker"
+                    | "manager"
+                    | "boss"
+                    | "company"
+                    | "office"
+                    | "shift"
+                    | "duty"
+                    | "soldier"
+                    | "officer"
+                    | "army"
+                    | "military"
+                    | "permission"
+                    | "approval"
+                    | "vacation"
+                    | "holiday"
+            )
+        })
+}
+
 pub(super) fn check(text: &str, ts: &[Token], out: &mut Vec<Finding>) {
     past_question(ts, out);
     for (index, window) in ts.windows(4).enumerate() {
@@ -250,20 +312,34 @@ pub(super) fn check(text: &str, ts: &[Token], out: &mut Vec<Finding>) {
             || verb.has("MD")
             || &text[control.end..verb.start] != " "
             || &text[verb.end..object.start] != " "
-            || !control.readings.iter().any(|r| {
-                matches!(r.pos.as_str(), "VBD" | "VBZ" | "VBP")
-                    && subject_agrees(s, &r.pos)
-                    && complement(&r.lemma, verb, object, ts.get(index + 4))
-            })
         {
             continue;
         }
+        let hint = control.readings.iter().find_map(|r| {
+            if !matches!(r.pos.as_str(), "VBD" | "VBZ" | "VBP") || !subject_agrees(s, &r.pos) {
+                return None;
+            }
+            if complement(&r.lemma, verb, object, ts.get(index + 4)) {
+                return Some("Consider using a to-infinitive after this verb.");
+            }
+            if r.lemma == "want" && timed_motion(ts, index) {
+                return Some(if verb.lower == "leave" {
+                    "If you mean departing rather than permission or time off, consider “to leave”."
+                } else {
+                    "If you mean coming back, consider using a to-infinitive after “want”."
+                });
+            }
+            None
+        });
+        let Some(message) = hint else {
+            continue;
+        };
         emit(
             out,
             verb,
             "LR_FALLBACK_EN_CONTROL",
             false,
-            "Consider using a to-infinitive after this verb.",
+            message,
             format!("to {}", verb.raw),
         );
     }

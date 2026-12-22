@@ -18,6 +18,7 @@ REVIEWED = {
     "LICENSE": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
     "languages/ru/spelling.txt": "da29954ffa976ecfaedf76dffd20472e5f5fdf5c66aaa4a17e8921ee5c0b0a61",
     "tests/packs/xx/lexicon.tsv": "20e11dda0cc2963f520e4e0243b8259cec910bff5410262617a79923da30b2cb",
+    "tests/lt68.properties": "4afaef5876ca01279f7877c3e216f4e1c2acac14c87bb36361d5d6e3aced62b7",
 }
 DEPENDENCIES = "aa6408dd0582652919447bf906458531157745d159d14738bea376243944062f"
 REQUIRED = {*REVIEWED, "README.md", "PROVENANCE.md", "CONTRIBUTING.md", "Cargo.toml", "Cargo.lock",
@@ -28,7 +29,8 @@ PATHS = re.compile(
     r"\.gitignore|\.dockerignore|\.github/workflows/check\.yml|Dockerfile(?:\.format)?|"
     r"(?:docs/)?[\w-]+\.md|(?:src|examples|tests)/(?:\w+/)*\w+\.rs|"
     r"(?:tests|tools)/\w+\.py|tests/[\w-]+\.tsv|tests/packs/xx/rules/agreement\.xml|"
-    r"languages/README\.md|languages/(?:ru|en)/(?:(?:rules/)?README\.md|rules/(?!grammar\.)[\w-]+\.xml)",
+    r"languages/(?:(?:ru|en)/(?:rules/)?)?(?:README|Readme_EN)\.md|"
+    r"languages/(?:ru|en)/rules/(?!grammar\.)[\w-]+\.xml",
     re.ASCII,
 )
 ALERTS = {

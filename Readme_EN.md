@@ -1,0 +1,215 @@
+# LanguageRule
+
+[Русский](README.md) · English
+
+A local Rust proofreading library and HTTP service for Russian and US English.
+Use the built-in language adapters or write a pack with your own lexicon and
+XML rules. Checks run on the CPU. Neither the build nor the service requires
+Java. Text stays on the machine running the service.
+
+**Experimental.** This independent project is not an official LanguageTool
+port or a drop-in replacement. In particular, `/v2/check` reports `parity: false`.
+Show suggestions for review rather than applying them automatically.
+
+* **Your own data:** the text adapter accepts a TSV lexicon and XML rules.
+  Use the `independent` image to develop and test without downloading
+  LanguageTool resources.
+* **Russian and US English:** the normal build imports selected resources
+  from LanguageTool 6.8. The algorithms are implemented in Rust, and the
+  external data is not part of this repository.
+
+[Language packs](languages/Readme_EN.md) · [Russian](languages/ru/Readme_EN.md) ·
+[US English](languages/en/Readme_EN.md) · [Source and data licenses](PROVENANCE.md)
+
+Further reading in Russian: [HTTP contract](docs/http.md) ·
+[Contributing](CONTRIBUTING.md) · [Coverage](docs/coverage.md) ·
+[Source checks](docs/release.md).
+
+## Use the library without a server
+
+Add a local path dependency to your Cargo manifest:
+`languagerule = { path = "../LanguageRule" }`. This complete example
+does not need a database, files or language downloads:
+
+```rust
+use languagerule::Checker;
+
+fn main() -> std::io::Result<()> {
+    let checker = Checker::from_text(
+        "lumo\tlumo\tN:SG\nlumoi\tlumo\tN:PL\n",
+        r#"<rules><category id="GRAMMAR" name="Agreement">
+          <rule id="XX_NUMBER">
+            <pattern><token>dai</token><marker><token postag="N:SG"/></marker></pattern>
+            <message>Plural: <suggestion><match no="2" postag="N:PL"/></suggestion>.</message>
+          </rule>
+        </category></rules>"#,
+    )?;
+    let matches = checker.check("🙂 dai lumo.", &Default::default(), &Default::default())
+        .map_err(std::io::Error::other)?;
+    assert_eq!(matches[0].offset, 7);
+    assert_eq!(matches[0].replacements[0].value, "lumoi");
+    Ok(())
+}
+```
+
+Use `Packs::load` instead of `from_text` to load a directory of language packs,
+including the lexicon, native adapter checks and `rules/*.xml` extensions.
+`Lexicon::analyze` returns possible readings of a single word. `tokenize`
+provides contextual readings and chunks. `Token::original_readings()` gives
+the readings before disambiguation. Token indices are byte offsets, while
+public findings use UTF-16 code units.
+
+## Run locally
+
+Run the following commands in Bash from the repository root on Linux or WSL.
+You need Docker with BuildKit. The first build needs network access for
+base images and the dependencies pinned by `Cargo.lock`. Choose **one** build:
+
+```sh
+# Library, service and tiny xx-XX pack only. No LanguageTool archive.
+docker build --build-arg DATA=independent -t proof-independent .
+
+# Or ru-RU and en-US, with a SHA-256 verified import.
+docker build -t proof-local:6.8 .
+```
+
+For RU/EN the [importer](tools/import_resources.py) downloads the standalone
+6.8 ZIP from [Maven Central](https://repo.maven.apache.org/maven2/org/languagetool/languagetool-standalone/6.8/)
+and checks its SHA-256 before reading it. Dictionaries, XML rules, lists,
+messages and notices are extracted as data, including from nested JARs.
+[An inventory check](tools/check_resources.py) verifies the 65 selected files
+before adding local packs. No Java classes are run. If you have an old
+external data directory, import into a fresh one: English multiword names
+require three additional resources. Once built, the service runs offline.
+
+Start the bilingual image (or substitute `proof-independent` for the demo):
+
+```sh
+docker run --rm --read-only --cpus=.6 --memory=544m --memory-swap=768m \
+  -e PROOF_BIND=0.0.0.0 -e EXPERIMENTAL_PARTIAL_CHECK=1 \
+  -p 127.0.0.1:8010:8010 -p 127.0.0.1:8011:8011 proof-local:6.8
+```
+
+These are reproducible test limits, not minimum requirements. Add
+`-e PROOF_LANGUAGES=ru` before the image name to load Russian alone.
+For just the lexicon, append `--morphology-only` **after** the image name.
+That mode skips grammar compilation and does not start port 8010.
+
+In another terminal:
+
+```sh
+curl -sG http://127.0.0.1:8011/forms --data-urlencode language=en --data-urlencode word=children
+curl -s http://127.0.0.1:8010/v2/check --data-urlencode language=ru-RU \
+  --data-urlencode 'text=Вот красно-желтая ткань.' --data-urlencode yo=consistent
+curl -s http://127.0.0.1:8010/v2/check --data-urlencode language=en-US \
+  --data-urlencode "text=They didn't went there."
+curl -s http://127.0.0.1:8010/v2/check --data-urlencode language=ru-RU \
+  --data-urlencode 'personalWords=Лунолесье,светокрыл' --data-urlencode 'text=Вот и Лунолесье.'
+```
+
+For the demo pack use `language=xx-XX` and `text=dai lumo.`.
+A list of `personalWords` applies only to that request. It is not written
+to disk and does not change the morphology endpoints.
+
+**Do not expose the ports to the internet.** The service provides neither
+authentication nor TLS. Use trusted administrator-supplied packs and listen
+on loopback. Dictionary words sent in URLs may appear in client or proxy logs.
+See [security guidance](SECURITY.md) (Russian).
+
+## HTTP at a glance
+
+| Port | Request | Purpose |
+|---|---|---|
+| 8010 | `GET /v2/languages` | Installed codes and locales |
+| 8010 | `GET /coverage` | XML load statistics and exclusions, not accuracy |
+| 8010 | `POST /v2/check` | Check text, enabled by `EXPERIMENTAL_PARTIAL_CHECK=1` |
+| 8011 | `GET /analyze?language=en&word=drank` | Possible lemma and part-of-speech readings |
+| 8011 | `GET /forms?language=en&word=children` | Inflections for a confirmed lemma |
+
+Use UTF-8 form data in the POST body, not in the URL. Provide `language`
+(full locale) and `text`, up to 20,000 UTF-16 units in a body up to 256 KiB.
+Optional fields: `disabledRules` and `personalWords` (comma-separated,
+no spaces), `enabledOnly=false`, and for Russian `yo=optional` or
+`yo=consistent`. Disabling `MissingYO` takes precedence. Use short codes
+for the two lexicon endpoints.
+
+A match includes `offset` and `length` in UTF-16, `message`, `rule.id`,
+`rule.category` and `replacements` with a `value` per suggestion. In JavaScript,
+use `text.slice(offset, offset + length)` on the original text. Suggestions
+may be empty. Never treat an HTTP error as a successful check or apply
+results to a document that has changed.
+
+## How checking works
+
+1. Segmentation preserves positions through apostrophes, initials, some
+   abbreviations and decimal numbers.
+2. Lexical analysis, contextual disambiguation and heuristic chunking
+   supply possible grammatical readings.
+3. XML patterns use context, exceptions, feature agreement and inflection
+   for suggestions. Filters are Rust implementations, not executable plug-ins.
+4. Native checks cover spelling, repetition, spacing, capitalization, paired
+   punctuation, English articles and other constructions. Russian handling
+   includes `ё` and compounds such as `красно-жёлтый` and `человеку-вампиру`.
+5. The resolver selects non-overlapping findings, compares equivalent edits
+   even when the marked spans differ, removes duplicate suggestions and
+   converts offsets to UTF-16.
+
+## Verify a build
+
+Core tests, executable documentation and the demo HTTP contract do not
+require the 6.8 archive:
+
+```sh
+docker build --target core-test -t proof-core-test .
+docker build --build-arg DATA=independent -t proof-independent .
+python3 -B tests/service.py --independent
+```
+
+For the full bilingual test suite:
+
+```sh
+docker build --target test -t proof-test .
+docker build -t proof-local:6.8 .
+python3 -B tests/service.py
+python3 -B tests/prose.py --require-clean --min-fixes 32
+python3 -B tests/prose.py --corpus validation --require-clean --min-fixes 24 --details
+python3 -B tests/prose.py --corpus transfer --require-clean --min-fixes 20 --details
+python3 -B tests/prose.py --corpus holdout --min-fixes 30 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --details
+python3 -B tests/prose.py --corpus preview --min-fixes 24 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus field --min-fixes 24 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus frontier --min-fixes 24 --require-clean --details
+docker run --rm --network=none proof-local:6.8 --coverage
+```
+
+Each pair is tested twice: with the annotated error and with the corrected
+sentence. A successful suggestion has to restore the entire target sentence.
+Diagnostics on the corrected version count separately. The sentences are
+synthetic regression and transfer tests, not a measure of accuracy on
+arbitrary prose. The eight regression sets yielded 404 full repairs out of
+404, with five diagnostics on the corrected texts. On the new `frontier`
+sample the checker restored 50 of 60 sentences, 49 with the first suggestion.
+See the [LanguageTool comparison](docs/parity.md) (Russian) and
+[benchmarks](BENCHMARKS.md) for historical measurements.
+
+You can compare two already running local servers on synthetic pairs:
+
+```sh
+python3 -B tests/compare_lt.py --reference-port 8081 --candidate-port 8010 --corpus all
+```
+
+This optional diagnostic expects a local LanguageTool 6.8 reference on
+the first port and LanguageRule on the second. It never downloads or starts
+either server. It compares whole-sentence repairs separately from ordered
+rule IDs, UTF-16 ranges, suggestions and messages. The reference server is
+not a dependency of the library, Docker build or CI.
+
+## License
+
+Original LanguageRule code, documentation, local rules and synthetic tests
+are licensed under [GNU LGPL 2.1 or later](LICENSE), without warranty.
+This does **not** relicense imported data. A locally built bilingual image
+contains resources not included in the source distribution. Review the
+[license and provenance inventory](PROVENANCE.md) before redistributing
+an image or language assets.
