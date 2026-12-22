@@ -139,6 +139,30 @@ fn uncounted(intro: &Token, determiner: &mut Token, rest: &mut [Token]) {
     }
 }
 
+// In a negative modal question the subject can itself look like a
+// lexical verb. Look past one prepositional modifier for the actual
+// bare infinitive. Do not reinterpret "We won't work on your plan."
+pub(super) fn negative_inversion(left: &[Token], word: &Token, right: &[Token]) -> bool {
+    let [prefix @ .., modal, not] = left else {
+        return false;
+    };
+    if word.first
+        || not.first
+        || !modal.has("MD")
+        || !(modal.first || prefix.last().is_some_and(|t| t.has("CC") || t.raw == ","))
+        || !matches!(not.lower.as_str(), "not" | "n't")
+        || !word.has("NN:U")
+        || !word.has("VBP")
+    {
+        return false;
+    }
+    matches!(right, [prep, det, noun, verb, ..]
+        if !prep.first && !det.first && !noun.first && !verb.first
+        && matches!(prep.lower.as_str(),"of" | "on" | "in" | "from")
+        && (det.has("DT") || det.has("PRP$")) && noun.has("NN")
+        && verb.readings.iter().any(|r|r.pos=="VB"))
+}
+
 pub(super) fn disambiguate(tokens: &mut [Token]) {
     for i in 0..tokens.len() {
         let [intro, copula, count, tail @ ..] = &mut tokens[i..] else {

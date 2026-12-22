@@ -132,6 +132,11 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | `tests/crossing.tsv` | Девятая выборка: 64 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | По 12 родственных конструкций и 20 других пар на язык. Без внешних примеров или рукописей |
 | `tests/sieve.tsv` | Десятая выборка: 80 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | На каждый язык 12 близких и 28 других конструкций; без внешних данных, не независимая человеческая разметка |
 | `tests/contrast.tsv` | 24 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Придуманы отдельно от разработки правил, по 12 на язык. Имена, дефис, сокращения и диалоги. Не человеческая разметка и не примеры внешнего корпуса |
+| `tests/scope.tsv` | 32 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Подготовлены после фиксации движка без просмотра реализации и выдачи. По 16 на язык, отдельно от внешних данных. Имена вымышлены |
+| `tests/frames.tsv` | 32 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Составлены без просмотра реализации и результатов; имена, сложные слова, смешение слов, грамматика и пунктуация. Не редакторская экспертиза |
+| `tests/casing.tsv`, `tests/meaning.tsv`, `tests/context_lab.py`, `examples/word_pairs.rs` | Собственные примеры, список пар и эксперимент LanguageRule, LGPL-2.1-or-later | Отдельно от основного продукта. В Git не включены внешние предложения, индексы, списки пар LT или модели |
+| `src/word_choice.rs`, `src/word_choice/rules.rs` | Собственные направленные признаки и ограничения RU/EN, LGPL-2.1-or-later | В сервис не встроены данные статистического эксперимента, фразы и частоты Tatoeba или пары из LT |
+| `tests/selection.tsv`, `tests/fifth.py`, `tests/context_controls.py`, `tests/scale_pairs.py` | Собственные синтетические примеры и измерители LanguageRule, LGPL-2.1-or-later | Внешние данные только по явному запросу для локальной оценки. Сторонние тексты и извлечённые при замере списки не включены |
 | `tests/compare_edits.py`, дополнительные регрессии и измерения | Собственный код, разметка и примеры LanguageRule, LGPL-2.1-or-later | Формат локальной оценки и источники методики описаны в [руководстве](docs/quality-method.md). Чужие датасеты, ответы серверов и код сторонних оценщиков не включены |
 | `tests/homographs.rs` и контекстные регрессии | Собственные синтетические предложения, LGPL-2.1-or-later | Сопоставлены разные леммы или теги одной словоформы; нет внешнего корпуса |
 | Измерения воспроизведения | Чтение примеров непосредственно из внешних XML 6.8 | В отчётах только метрики и идентификаторы, сами предложения не поставляются |
@@ -176,12 +181,21 @@ memory. No endorsement by dataset authors is implied.
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
   Public archive SHA-256 `b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6`,
   `devtest` for the first evaluation and `dev` for the second
-  (`rus_Cyrl`, `eng_Latn` and source article metadata).
+  (`rus_Cyrl`, `eng_Latn` and source article metadata). The third
+  combines the remaining articles from both splits, excluding URLs
+  without fragments and both sides of pairs used in either language
+  in previous evaluations.
 * Russian corrections: [RLC-Test](https://github.com/Russian-Learner-Corpus/rlc-annotated/tree/c84fb2de7db3668c59cd8cda7f79642bc59d9ac3),
   © 2023 Russian-Learner-Corpus, [repository MIT license](https://github.com/Russian-Learner-Corpus/rlc-annotated/blob/c84fb2de7db3668c59cd8cda7f79642bc59d9ac3/LICENSE).
   The authors describe the [open annotated datasets](https://aclanthology.org/2024.lrec-main.1241/).
-  Only `rlc_test.csv` (SHA-256 `e4b62126633bb99be364e74321657c94c2c04c5996e5f5d4895df0a1a1746f25`),
-  not the learner documents, metadata or RULEC-GEC. We do not infer a
+  First pass: `rlc_test.csv` (SHA-256 `e4b62126633bb99be364e74321657c94c2c04c5996e5f5d4895df0a1a1746f25`).
+  For `--third` and `--fourth`, use the same public repository revision's
+  [RLC-GEC sentence pairs](https://github.com/Russian-Learner-Corpus/rlc-annotated/blob/c84fb2de7db3668c59cd8cda7f79642bc59d9ac3/sentences.csv),
+  SHA-256 `2afd8fd075f8670ee7938e99e2efe033a4e038525c2bb50c1e471e410926be3d`.
+  Exclude RLC-Test strings and any documents recognized through them,
+  skip unresolved corrections, keep one pair per document.
+  Document keys are used in memory for deduplication only. Do not
+  fetch the separate documents and author metadata or RULEC-GEC. We do not infer a
   separate right to republish individual authors' texts from a software license.
 * English corrections: Roman Kovalchuk, Mariana Romanyshyn, Petro Ivaniuk,
   [WikiEdits-MultiGEC](https://huggingface.co/datasets/lang-uk/WikiEdits-MultiGEC/tree/e97c87e8caa49c12999cdf498252406a2115eae2),
@@ -199,8 +213,31 @@ memory. No endorsement by dataset authors is implied.
   regular CI dependency. Do not publish this image. Audit bundled components
   and include applicable copyright and permission notices before redistribution.
 
-The [second test](tests/natural.py) selects short pairs and prints
-[aggregate results](docs/precision.md), not source records. Local statistical
+The separate [word-pair experiment](docs/word-pairs.md) uses [Tatoeba
+contributors' weekly text exports](https://tatoeba.org/en/downloads)
+dated 2026-12-19 (CC BY 2.0 FR; a subset is also available under CC0).
+See [terms](https://tatoeba.org/en/terms_of_use) and
+[attribution conditions](https://creativecommons.org/licenses/by/2.0/fr/).
+The [Russian](https://downloads.tatoeba.org/exports/per_language/rus/)
+and [English](https://downloads.tatoeba.org/exports/per_language/eng/)
+files `rus_sentences.tsv.bz2` and `eng_sentences.tsv.bz2` are pinned by
+length and SHA-256 in [the explicit opt-in runner](tests/context_lab.py).
+Only aggregate results are reported. No corpus in CI, no text, author
+metadata or trained index in the repository, application or images.
+Check contributor attribution, modification notices and underlying rights
+before any redistribution. This is not a relicensing of the source texts.
+
+The [human edits test](tests/natural.py) selects short pairs and prints
+[aggregate results](docs/precision.md), not source records. The
+[third evaluation](docs/context-quality.md) uses different samples from the
+same pinned collections and the additional RLC-GEC file above. The fourth
+uses later spelling pairs and human edits. The injected errors are now
+generated from disjoint RLC-GEC and WikiEdits targets, not FLORES-200.
+The [fifth evaluation](docs/word-choice.md) reserves the fourth sample,
+including the bases used for injected errors. It uses subsequent edits
+and word pairs from the same pinned sources. Scaling and natural word-choice
+controls reuse the above Tatoeba exports for local measurements only.
+No third-party data or adaptations are checked in. Local statistical
 evaluation only. Do not use it for private or otherwise restricted material.
 
 If sharing data separately, retain credit, source and license links, notices

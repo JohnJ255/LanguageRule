@@ -33,7 +33,8 @@ def varied_paragraph(code, limit=9000):
     return paragraph
 
 
-def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=False, window=0):
+def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=False, window=0,
+            word_choice=False):
     args = ["--morphology-only"] if morphology else []
     languages = codes.split(",")
     samples = {code: varied_paragraph(code) for code in languages} if varied else {}
@@ -59,8 +60,10 @@ def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=
                     text = samples[code]
                 text += mistake + " " + str(n)
                 url = urls[0] + "/v2/check"
-                body = urlencode(dict(text=text, language=locale, enabledOnly="false",
-                                      disabledRules="MissingYO")).encode()
+                params = dict(text=text, language=locale, enabledOnly="false", disabledRules="MissingYO")
+                if word_choice:
+                    params["wordChoice"] = "strict"
+                body = urlencode(params).encode()
             before = time.monotonic()
             with build_opener(ProxyHandler({})).open(url, data=body, timeout=25) as response:
                 result = json.load(response)
@@ -144,10 +147,14 @@ if __name__ == "__main__":
     parser.add_argument("--window", type=int, default=0, help="report current memory and mixed p95 every N seconds")
     parser.add_argument("--codes", choices=["ru", "en", "ru,en"], default="ru,en")
     parser.add_argument("--morphology-only", action="store_true")
+    parser.add_argument("--word-choice", action="store_true", help="enable strict lexical hints")
     parser.add_argument("--varied", action="store_true", help="use distinct synthetic sentences for long requests")
     opts = parser.parse_args()
     if opts.seconds <= 0 or opts.window < 0:
         parser.error("expected positive duration and nonnegative window")
     if opts.varied and opts.morphology_only:
         parser.error("--varied requires full checking")
-    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image, opts.varied, opts.window)
+    if opts.word_choice and opts.morphology_only:
+        parser.error("--word-choice requires full checking")
+    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image, opts.varied,
+            opts.window, opts.word_choice)

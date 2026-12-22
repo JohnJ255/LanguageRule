@@ -909,6 +909,66 @@ pub(super) fn nominal_reflexive(
     )
 }
 
+// An overt subject and a past form distinguish finite purpose clauses
+// from a bare wish or an intensifier such as "не то чтобы".
+fn finite_purpose(left: &[Token], right: &[Token]) -> bool {
+    let (Some(head), [subject, rest @ ..]) = (left.last(), right) else {
+        return false;
+    };
+    let predicate = match rest {
+        [not, verb, ..] if not.lower == "не" => verb,
+        [verb, ..] => verb,
+        _ => return false,
+    };
+    finite(head)
+        && subject.readings.iter().any(|r| {
+            (r.pos.starts_with("NN:") || r.pos.starts_with("PNN:"))
+                && r.pos.split(':').any(|p| p == "Nom")
+        })
+        && predicate.has("VB:Past:")
+}
+
+fn causal(left: &[Token], right: &[Token]) -> bool {
+    let [that, rest @ ..] = right else {
+        return false;
+    };
+    if that.lower != "что" || !that.space {
+        return false;
+    }
+    // Don't split "не потому, что", "именно потому, что", etc.
+    let Some(head) = left.last() else {
+        return false;
+    };
+    if matches!(
+        head.lower.as_str(),
+        "не" | "и"
+            | "только"
+            | "лишь"
+            | "вот"
+            | "именно"
+            | "просто"
+            | "ещё"
+            | "еще"
+            | "уже"
+            | "даже"
+            | "исключительно"
+            | "как"
+            | "раз"
+            | "ведь"
+            | "же"
+            | "а"
+            | "но"
+            | "особенно"
+            | "прежде"
+    ) {
+        return false;
+    }
+    let predicate = |w: &Token| finite(w) && !w.has("NN:");
+    let word = |w: &&Token| w.raw.chars().all(char::is_alphabetic);
+    left.iter().rev().take(7).take_while(word).any(predicate)
+        && rest.iter().take(7).take_while(word).any(predicate)
+}
+
 fn purpose(left: &[Token], right: &[Token]) -> bool {
     // The existing XML rule handles a bare infinitive. Look for a negated
     // infinitive after a complete clause, never a bare wish or a component
@@ -1094,7 +1154,8 @@ pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
         return false;
     };
     match conj.lower.as_str() {
-        "чтобы" | "чтоб" => return purpose(left, tail),
+        "чтобы" | "чтоб" => return finite_purpose(left, tail) || purpose(left, tail),
+        "потому" => return causal(left, tail),
         "как" if successive_events(left, tail) => return true,
         "как" => {}
         "что" | "почему" | "отчего" | "где" | "куда" | "откуда" | "зачем" | "когда" =>

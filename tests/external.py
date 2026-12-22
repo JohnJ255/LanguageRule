@@ -83,7 +83,7 @@ def passages(blob, lang, split="devtest"):
     return [(row.split("\t")[0].split("#")[0], text) for row, text in zip(meta[1:], texts)]
 
 
-def corrupt(lang, rows, limit=240):
+def corrupt(lang, rows, limit=240, exclude=frozenset()):
     seen = set()
     for doc, text in sorted(rows, key=lambda row: key(row[1])):
         matches = list(WORD[lang].finditer(text))
@@ -106,7 +106,7 @@ def corrupt(lang, rows, limit=240):
             bad = good + " " + good
         before, after = text[:m.start()], text[m.end():]
         changed = before + bad + after
-        if changed in seen:
+        if changed in seen or changed in exclude or text in exclude:
             continue
         seen.update([changed, text])
         yield doc, kind, before, bad, good, after
@@ -124,10 +124,38 @@ def inputs(tasks):
     return {name: download(name) for name in SOURCES if name in names}
 
 
-def sample(task, files, fresh):
+def third_passages(lang, blob):
+    """Hold out every document sampled in either language in either prior run."""
+    splits = {(code, part): passages(blob, code, part)
+              for code in ("ru", "en") for part in ("devtest", "dev")}
+    old = splits["ru", "devtest"] + splits["en", "devtest"]
+    docs, texts = map(set, zip(*old))
+    used, excluded = set(), set()
+    for code in ("ru", "en"):
+        fresh = [(d, t) for d, t in splits[code, "dev"] if d not in docs and t not in texts]
+        for pool in (splits[code, "devtest"], fresh):
+            for doc, _, left, bad, good, right in corrupt(code, pool):
+                used.add(doc)
+                excluded.update((left + bad + right, left + good + right))
+    remaining = [(doc, text) for part in ("devtest", "dev")
+                 for doc, text in splits[lang, part] if doc not in used]
+    return corrupt(lang, remaining, exclude=excluded)
+
+
+def sample(task, files, fresh, third=False, fourth=False):
     if task not in TASKS:
         raise ValueError("unknown task")
     lang, kind = task.split("-")
+    if fourth:
+        if fresh or third or kind != "spelling":
+            raise ValueError("fourth split requires spelling only")
+        return list(words(lang, files[lang], 960))[720:]
+    if third:
+        if fresh:
+            raise ValueError("choose one split")
+        if kind == "spelling":
+            return list(words(lang, files[lang], 720))[480:]
+        return third_passages(lang, files["flores"])
     # The entire first half is excluded (both sides) by the greedy
     # uniqueness check in words(). Do not skip only the original typos.
     if kind == "spelling":
@@ -147,14 +175,20 @@ def sample(task, files, fresh):
 def measure(rows, check, baseline=None):
     docs = {}
     removed = added = 0
+    changes = Counter(gained_first=0, lost_first=0, gained_any=0, lost_any=0,
+                      fewer_control_messages=0, more_control_messages=0,
+                      fewer_source_extras=0, more_source_extras=0)
     for n, (doc, kind, prefix, bad, good, suffix) in enumerate(rows):
         counts = docs.setdefault(doc, (Counter(), Counter(), Counter()))
         text, target = prefix + bad + suffix, prefix + good + suffix
         edit = [(len(prefix), len(prefix + bad), [good])]
         order = [0, 1] if n % 2 == 0 else [1, 0]
         if baseline is not None:
-            order.insert(n % 3, 2)
+            # The same three corruption types repeat. Rotate by block so
+            # each type visits all six checker orders across eighteen pairs.
+            order.insert((n // 3) % 3, 2)
         alerts = {}
+        outcomes = {}
         for index in order:
             c = counts[index]
             try:
@@ -165,18 +199,27 @@ def measure(rows, check, baseline=None):
                 fixed = any(source[:2*p] + utf16(v) + source[2*(p+n):] == goal
                             for _, p, n, options, *_ in hits for v in options)
                 error = score(text, edit, hits)
+                outcomes[index] = (bool(error["tp"]), fixed, len(controls), error["fp"])
                 c.update(error)
                 c.update(score(target, [], controls))
-                c.update({"any": fixed, kind + "_first": error["tp"], kind + "_n": 1})
+                c.update({"any": fixed, kind + "_first": error["tp"], kind + "_n": 1,
+                          "control_messages": len(controls), "source_extras": error["fp"]})
             except Exception:
                 raise ValueError(f"missing or malformed result for pair {n+1}") from None
         if baseline is not None:
             removed += alerts[2] and not alerts[1]
             added += alerts[1] and not alerts[2]
+            for key, old, new in zip(("first", "any"), outcomes[2], outcomes[1]):
+                changes["gained_" + key] += new and not old
+                changes["lost_" + key] += old and not new
+            for key, old, new in zip(("control_messages", "source_extras"), outcomes[2][2:], outcomes[1][2:]):
+                changes["fewer_" + key] += max(0, old - new)
+                changes["more_" + key] += max(0, new - old)
     result = summary([row[:2] for row in docs.values()])
     if baseline is not None:
         delta = summary([(old, current) for _, current, old in docs.values()])
-        result.update(baseline=delta["lt"], paired_vs_baseline=delta["paired_95"],
+        result.update(baseline=delta["lt"], lr_minus_baseline=delta["lr_minus_lt"],
+                      paired_vs_baseline=delta["paired_95"], changes=changes,
                       cleared_controls=removed, newly_alerted_controls=added)
     return result
 
@@ -204,16 +247,25 @@ def local_checks(lang, args):
 
 if __name__ == "__main__":
     parser = endpoints(__doc__)
-    parser.add_argument("--fresh", action="store_true",
-                        help="next disjoint word pairs and FLORES dev articles, not devtest")
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument("--fresh", action="store_true",
+                       help="next disjoint word pairs and FLORES dev articles, not devtest")
+    split.add_argument("--third", action="store_true",
+                       help="third disjoint spelling set and previously unsampled articles")
+    split.add_argument("--fourth", action="store_true",
+                       help="fourth disjoint spelling set only (injections: natural.py --fourth)")
     parser.add_argument("--only", action="append", choices=TASKS,
                         help="explicitly restrict tasks (repeatable); by default require all four")
     args = parser.parse_args()
     checks = {lang: local_checks(lang, args) for lang in ("ru", "en")}
     tasks = dict.fromkeys(args.only or TASKS)
+    if args.fourth:
+        tasks = dict.fromkeys(args.only or ["ru-spelling", "en-spelling"])
+        if any(not t.endswith("-spelling") for t in tasks):
+            parser.error("use natural.py --fourth for injected errors")
     files = inputs(tasks)
     result = {}
     for task in tasks:
         lang, kind = task.split("-")
-        result.setdefault(lang, {})[kind] = measure(sample(task, files, args.fresh), *checks[lang])
+        result.setdefault(lang, {})[kind] = measure(sample(task, files, args.fresh, args.third, args.fourth), *checks[lang])
     print(json.dumps(result, sort_keys=True, allow_nan=False))

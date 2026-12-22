@@ -27,8 +27,11 @@ def matches(response, reference):
     return result
 
 
-def request(port, lang, text, reference):
-    body = urlencode({"language": {"ru": "ru-RU", "en": "en-US"}[lang], "text": text})
+def request(port, lang, text, reference, word_choice=False):
+    params = {"language": {"ru": "ru-RU", "en": "en-US"}[lang], "text": text}
+    if word_choice and not reference:
+        params["wordChoice"] = "strict"
+    body = urlencode(params)
     conn = HTTPConnection("127.0.0.1", port, timeout=60)
     try:
         conn.request("POST", "/v2/check", body, {"Content-Type": "application/x-www-form-urlencoded"})

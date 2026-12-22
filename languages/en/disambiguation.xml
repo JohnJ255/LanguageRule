@@ -131,4 +131,71 @@
     </pattern>
     <disambig action="filter" postag="MD"/>
   </rule>
+  <!-- A demonstrative may itself be the subject. Restore a dictionary
+       verb only where a complement supports that interpretation. -->
+  <rule id="LR_EN_EMBEDDED_HOW">
+    <pattern raw_pos="yes">
+      <token>how</token>
+      <token>this</token>
+      <marker><and><token postag="VBZ"/><token postag="NNS"/></and></marker>
+      <token regexp="yes">[.!?,]</token>
+    </pattern>
+    <disambig postag="VBZ"/>
+  </rule>
+  <rule id="LR_EN_DEMONSTRATIVE_PARTICLE">
+    <pattern raw_pos="yes">
+      <token>this</token>
+      <marker><and><token postag="VBZ"/><token postag="NNS"/></and></marker>
+      <token regexp="yes">back|open</token>
+      <token regexp="yes">a|an|the|to</token>
+    </pattern>
+    <disambig postag="VBZ"/>
+  </rule>
+  <rule id="LR_EN_DEMONSTRATIVE_COMPLEMENT">
+    <pattern raw_pos="yes">
+      <token>this</token>
+      <marker><and><token postag="VBZ"/><token postag="NNS"/></and></marker>
+      <token postag="VBG|VBN" postag_regexp="yes">
+        <exception postag="VBD" scope="next"/>
+      </token>
+      <token postag="NNS|IN" postag_regexp="yes"/>
+    </pattern>
+    <disambig postag="VBZ"/>
+  </rule>
+  <!-- A plural direct object of a participle, not a relative clause. -->
+  <rule id="LR_EN_DEMONSTRATIVE_OBJECT">
+    <pattern raw_pos="yes">
+      <token postag="VBN"/>
+      <token regexp="yes">these|those</token>
+      <marker><and><token postag="NNS"/><token postag="VBZ"/></and></marker>
+      <token regexp="yes">before|already|again|yesterday|recently</token>
+      <token regexp="yes">[.!?]</token>
+    </pattern>
+    <disambig postag="NNS"/>
+  </rule>
+  <!-- An infinitive of purpose modifies a preceding noun phrase.
+       Require a modifier, not just a bare verb before "to". -->
+  <rule id="LR_EN_NOMINAL_BEFORE_PURPOSE">
+    <pattern raw_pos="yes">
+      <token postag="DT|PRP[$].*" postag_regexp="yes"/>
+      <token postag="JJ|NN|NN:U[N]?|NNP" postag_regexp="yes" min="1" max="2">
+        <exception postag="PRP.*|RB.*" postag_regexp="yes"/>
+      </token>
+      <marker><and><token postag="NN(:UN?)?" postag_regexp="yes"/><token postag="VB"/></and></marker>
+      <token>to</token>
+      <token postag="VB"/>
+    </pattern>
+    <disambig action="filter" postag="NN(:UN?)?"/>
+  </rule>
+  <!-- A recipient of a reporting verb is not an infinitive. -->
+  <rule id="LR_EN_RECIPIENT_BEFORE_CLAUSE">
+    <pattern raw_pos="yes">
+      <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">say|report|suggest|admit|recommend|explain|mention</token>
+      <token>to</token>
+      <marker><and><token postag="NNP" regexp="yes" case_sensitive="yes">[A-Z][a-z]+</token><token postag="VB"/></and></marker>
+      <token>that</token>
+      <token postag="PRP_S.*|DT|NNP" postag_regexp="yes"/>
+    </pattern>
+    <disambig postag="NNP"/>
+  </rule>
 </rules>

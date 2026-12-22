@@ -42,6 +42,15 @@ COPY tests tests
 RUN --network=none --mount=type=cache,id=proof-build,sharing=locked,target=/build/target \
     cargo test --release --frozen -- --test-threads=1
 
+# Independent statistics experiment; not a runtime dependency or a language pack.
+FROM build AS word-pairs
+COPY examples/word_pairs.rs examples/word_pairs.rs
+RUN --network=none --mount=type=cache,id=proof-build,sharing=locked,target=/build/target \
+    cargo test --release --frozen --example word_pairs -- --test-threads=1 && \
+    cargo build --release --frozen --example word_pairs && install -m755 target/release/examples/word_pairs /usr/local/bin/
+USER 65534:65534
+ENTRYPOINT ["word_pairs"]
+
 FROM build AS replay
 COPY --from=data /data /data
 COPY examples examples

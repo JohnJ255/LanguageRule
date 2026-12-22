@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 mod control;
 mod groups;
+mod partitives;
 mod subjects;
 
 #[derive(Debug, Default)]
@@ -339,6 +340,7 @@ fn native_tokens<'a>(
                                 p.lower.as_str(),
                                 "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
                             ) || groups::abbreviation(&result[..i], n)
+                                || file_suffix(p, n)
                         }
                         Language::Russian => {
                             matches!(
@@ -392,6 +394,37 @@ fn native_tokens<'a>(
                             pos: pos.into(),
                         });
                     }
+                } else if let Some(j) = groups::modal_subject(left, t, right) {
+                    t.prefer(|s| s == "NNS");
+                    right[j].prefer(|s| s == "VB");
+                } else if prev == "'d"
+                    && p.is_some_and(|w| !w.first && w.has("MD"))
+                    && left[left.len() - 2].has("PRP_S")
+                    && !t.has("VBN")
+                    && n.is_some_and(|w| w.has("TO"))
+                    && right
+                        .get(1)
+                        .is_some_and(|w| !w.first && w.readings.iter().any(|r| r.pos == "VB"))
+                {
+                    // A contracted modal followed by a bare verb and
+                    // an infinitival complement, not a past perfect.
+                    t.prefer(|s| s == "VB");
+                } else if t.first
+                    && t.lower == "let"
+                    && matches!(&*right, [suffix, verb, ..]
+                        if !suffix.space && suffix.lower == "'s" && !verb.first
+                        && verb.readings.iter().any(|r| r.pos == "VB"))
+                {
+                    t.prefer(|s| s == "VBP");
+                } else if t.first
+                    && t.lower == "have"
+                    && matches!(&*right, [det, noun, ..] if !det.first && !noun.first
+                        && matches!(det.lower.as_str(), "a" | "an")
+                        && noun.has("NN") && !noun.has("NNS")
+                        && (!noun.has("VB") || right.get(2).is_some_and(|end| !end.first
+                            && matches!(end.raw, "." | "!" | "," | ";"))))
+                {
+                    t.prefer(|s| s == "VB");
                 } else if t.lower == "'s" && !t.space && !t.first && groups::possessive(left, right)
                 {
                     t.prefer(|s| s == "POS");
@@ -406,6 +439,15 @@ fn native_tokens<'a>(
                     // "one's borrowed coat" modifies a noun. A finite
                     // past reading would make the owner look plural.
                     t.prefer(|s| s == "VBN" || s.starts_with("JJ"));
+                } else if prev == "the"
+                    && t.has("JJR")
+                    && n.is_some_and(|w| matches!(w.raw, "." | "!" | "?"))
+                    && matches!(&*left, [.., first, degree, comma, det] if !det.first && !comma.first
+                        && !degree.first && comma.raw == "," && first.lower == "the"
+                        && (degree.has("JJR") || degree.has("RBR")))
+                {
+                    // Parallel elliptical comparatives ("the sooner, the better").
+                    t.prefer(|s| s == "JJR");
                 } else if prev == "the" && t.has("JJS") && !t.has("NN") {
                     groups::partitive(t, right);
                 } else if t.has("PDT")
@@ -573,6 +615,40 @@ fn native_tokens<'a>(
                     && !matches!(prev, "one" | "square" | "per")
                 {
                     t.prefer(|tag| matches!(tag, "VBP" | "VBZ" | "VBD"));
+                } else if p.is_some_and(|w| w.has("PRP$"))
+                    && t.has("NN:U")
+                    && t.has("VBG")
+                    && matches!(&*right, [aux, neg, verb, ..] if !aux.first && aux.has("MD")
+                        && neg.lower == "n't" && !neg.space && !verb.first && verb.has("VB"))
+                {
+                    // A possessive gerund is the subject of a negative modal.
+                    t.prefer(|s| s.starts_with("NN"));
+                } else if prev == "this"
+                    && t.has("NN:UN")
+                    && t.has("JJ")
+                    && matches!(&*left, [.., verb, det] if !det.first && verb.lower == "does")
+                    && matches!(&*right, [verb, det, ..] if !verb.first && !det.first
+                        && verb.readings.iter().any(|r| r.pos == "VB") && det.has("DT"))
+                {
+                    // "Does this design contain any ...?" needs a head.
+                    t.prefer(|s| s.starts_with("NN"));
+                } else if prev == "this"
+                    && t.has("RBS")
+                    && matches!(&*right, [verb, det, ..] if !verb.first && !det.first
+                        && verb.has("VBZ") && det.has("DT"))
+                {
+                    t.prefer(|s| s == "RBS");
+                } else if prev == "this"
+                    && t.has("VBZ")
+                    && t.has("NNS")
+                    && matches!(&*right, [object, link, det, ..] if !object.first && !link.first
+                        && !det.first && object.has("NN:U") && !object.has("NNS")
+                        && link.has("IN") && det.has("DT"))
+                {
+                    // The demonstrative is a subject before a finite verb
+                    // with a mass-noun object ("This gives water to the ...").
+                    t.prefer(|s| s == "VBZ");
+                    right[0].prefer(|s| s.starts_with("NN"));
                 } else if matches!(prev, "this" | "these" | "those")
                     && (prev == "this" && t.has("VBZ")
                         || prev != "this"
@@ -618,6 +694,21 @@ fn native_tokens<'a>(
                             || s.starts_with("JJ")
                             || matches!(s, "VBG" | "VBN" | "RB" | "CD")
                     });
+                } else if prev == "to" && reference_label(left, t, right) {
+                    t.prefer(|s| s.starts_with("NN"));
+                } else if prev == "to" && groups::named_destination(t, right) {
+                    t.prefer(|s| s == "NNP");
+                } else if prev == "to"
+                    && t.readings.iter().any(|r| r.pos == "VB")
+                    && matches!(&*right, [conj, verb, object, ..] if !conj.first && !verb.first && !object.first
+                        && matches!(conj.lower.as_str(), "and" | "or")
+                        && verb.readings.iter().any(|r| r.pos == "VB")
+                        && (object.has("DT") || object.has("TO") || object.has("PRP_O")))
+                {
+                    // A shared infinitive marker governs the second verb as
+                    // well. Keep both bare readings available to filterall.
+                    t.prefer(|s| matches!(s, "VB" | "VBP"));
+                    right[1].prefer(|s| matches!(s, "VB" | "VBP"));
                 } else if prev == "to"
                     && t.has("NNP")
                     && t.raw.starts_with(char::is_uppercase)
@@ -652,6 +743,8 @@ fn native_tokens<'a>(
                     } else {
                         t.prefer(|s| s == "VB");
                     }
+                } else if subjects::negative_inversion(left, t, right) {
+                    t.prefer(|s| s.starts_with("NN"));
                 } else if p.is_some_and(|p| p.has("RB") && !p.first)
                     && left.len() >= 2
                     && left[left.len() - 2].has("MD")
@@ -756,6 +849,50 @@ fn native_tokens<'a>(
     result
 }
 
+// A filename is still three tokens for context rules. Only a known
+// suffix touching the stem can prevent the period ending a sentence.
+fn file_suffix(stem: &Token, suffix: &Token) -> bool {
+    !suffix.space
+        && stem.raw.ends_with(char::is_alphanumeric)
+        && matches!(
+            suffix.lower.as_str(),
+            "txt"
+                | "pdf"
+                | "csv"
+                | "json"
+                | "xml"
+                | "yaml"
+                | "yml"
+                | "htm"
+                | "html"
+                | "css"
+                | "php"
+                | "js"
+                | "docx"
+                | "xlsx"
+                | "zip"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "svg"
+        )
+}
+
+// A numbered cross-reference after a preposition, not a to-infinitive
+// ("look to Figure A.2" vs "try to figure it out").
+fn reference_label(left: &[Token], label: &Token, right: &[Token]) -> bool {
+    label.has("NN")
+        && label.raw.starts_with(char::is_uppercase)
+        && matches!(
+            label.lower.as_str(),
+            "figure" | "table" | "section" | "chapter" | "appendix"
+        )
+        && matches!(left, [.., verb, to] if !to.first && verb.readings.iter().any(|r|
+            r.pos.starts_with("VB") && matches!(r.lemma.as_str(),"refer" | "look" | "turn")))
+        && matches!(right, [id, ..] if !id.first && id.space &&
+            (number(id) || id.raw.len()==1 && id.raw.starts_with(char::is_uppercase)))
+}
+
 fn speech_tag(rest: &[Token]) -> bool {
     let is_reporting = |t: &Token| {
         t.readings.iter().any(|r| {
@@ -843,7 +980,25 @@ fn chunks(ts: &mut [Token], lang: Language) {
             i += 2;
             continue;
         }
-        let finite_after_subject = !ru
+        let separated_predicate = !ru
+            && !t.first
+            && t.has("VBP")
+            && i >= 2
+            && !ts[i - 1].first
+            && ts[i - 1].has("RB")
+            && ts[i - 1].readings.iter().all(|r| r.pos == "RB")
+            && ts[i - 2].has("NNS")
+            && ts[i - 2].chunks.contains(&"E-NP-plural")
+            && ts.get(i + 1).is_some_and(|n| !n.first && n.has("DT"));
+        let name_predicate = !ru
+            && !t.first
+            && t.has("VBZ")
+            && ts[i - 1].readings.is_empty()
+            && ts[i - 1].raw.starts_with(char::is_uppercase)
+            && ts.get(i + 1).is_some_and(|n| !n.first && n.has("PRP_O"));
+        let finite_after_subject = name_predicate
+            || separated_predicate
+            || !ru
             && !t.first
             // Ambiguous modals (can, will) are not the lexical head:
             // the following infinitive still starts its own verb group.
@@ -944,7 +1099,7 @@ fn chunks(ts: &mut [Token], lang: Language) {
                     break;
                 }
             }
-            if let Some(h) = head {
+            if let Some(h) = head.map(|h| partitives::head(ts, i, h)) {
                 let plural = ts[h].has("NNS")
                     || ts[h].has("NNPS")
                     || matches!(ts[h].lower.as_str(), "we" | "they" | "us" | "them");

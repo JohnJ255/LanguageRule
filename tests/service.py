@@ -42,6 +42,10 @@ def test(partial, independent=False):
         while True:
             try:
                 languages = request(0, "/v2/languages")
+                # The HTTP listener starts before the separate morphology
+                # listener. Wait for both, not just the first socket.
+                query = "language=xx&word=lumo" if independent else "language=en&word=book"
+                assert request(1, "/analyze?" + query)["readings"]
                 break
             except OSError:
                 if time.monotonic() > deadline:
@@ -76,6 +80,7 @@ def test(partial, independent=False):
             assert request(1, "/forms?language=xx&word=lumo")["forms"] == ["lumoi"]
             request(0, "/v2/check", 400, {"language": "ru-RU", "text": "Тест."})
             data = {"language": "xx-XX", "text": "🙂 dai lumo."}
+            request(0, "/v2/check", 400, {**data, "wordChoice": "strict"})
             result = request(0, "/v2/check", data=data)
             assert result["matches"] == [{
                 "offset": 7, "length": 4, "message": "Plural: “lumoi”.",
@@ -101,6 +106,61 @@ def test(partial, independent=False):
         request(0, "/v2/check", 413, {"language": "en-US", "text": "🙂" * 10001})
         request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "enabledOnly": "true"})
         request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "level": "unknown"})
+        request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "wordChoice": "all"})
+        for code, locale, before, word, after, target in [
+            ("RU", "ru-RU", "🙂 Она сварила куриный ", "сук", " на ужин.", "суп"),
+            ("EN", "en-US", "🙂 I ate a slice of ", "breed", " for lunch.", "bread"),
+        ]:
+            rule = f"LR_{code}_WORD_CHOICE"
+            def hints(**opts):
+                data = {"language": locale, "text": before + word + after, **opts}
+                return [m for m in request(0, "/v2/check", data=data)["matches"]
+                        if m["rule"]["category"]["id"] == "WORD_CHOICE"]
+            assert not hints() and not hints(level="picky") and not hints(wordChoice="off")
+            assert not hints(wordChoice="strict", personalWords=word)
+            assert not hints(wordChoice="strict", disabledRules=rule)
+            assert not hints(wordChoice="strict", text=before+word.title()+after)
+            assert not hints(wordChoice="strict", text=before+"\n"+word+after)
+            match, = hints(wordChoice="strict")
+            assert match["rule"]["id"] == rule and target in match["message"]
+            assert (match["offset"], match["length"]) == (len(before.encode("utf-16-le"))//2, len(word))
+            assert match["replacements"] == [{"value": target}]
+            assert not hints()
+            negatives = {
+                "RU": ["Малыш надел тёплую папку на голову, спасаясь от дождя.",
+                       "Спросонья широко открыл кот глаза.", "Этот том мне подарил дед."],
+                "EN": ["He took a deep bath.", "I turned off the right lamp.",
+                       "We need a cup of sea salt.", "This piece talks about art.",
+                       "The material is so coarse it is uncomfortable.",
+                       "The lining is so coarse you can feel every stitch.",
+                       "We are really testing my patients for COVID."],
+            }
+            for text in negatives[code]:
+                assert not hints(wordChoice="strict", text=text), text
+            if code == "EN":
+                for source, replacement in [("Of coarse you can come with us.", "course"),
+                                            ("His jokes tried my limited patients.", "patience")]:
+                    hint, = hints(wordChoice="strict", text=source)
+                    assert hint["replacements"] == [{"value": replacement}]
+        # The entire development set, including abstentions. One edit, not
+        # just an overlapping warning, must reproduce each intended sentence.
+        import context_lab
+        from compare_lt import repair, signature, utf16
+        for code, minimum in [("ru", 16), ("en", 15)]:
+            restored = 0
+            for a, b, c, d in context_lab.cases(code):
+                text, correct = a+b+d, a+c+d
+                data = dict(language={"ru": "ru-RU", "en": "en-US"}[code], wordChoice="strict")
+                hits = request(0, "/v2/check", data=dict(data, text=text))["matches"]
+                restored += repair(text, correct, len(utf16(a))//2, len(utf16(a+b))//2,
+                                   signature(text, hits)) == 2
+                assert not request(0, "/v2/check", data=dict(data, text=correct))["matches"]
+            assert restored >= minimum, (code, restored)
+        for text in ["We ate a peace of cake.", "I need to rite a letter."]:
+            data = dict(language="en-US", text=text)
+            ordinary = request(0, "/v2/check", data=data)
+            assert ordinary["matches"] and request(0, "/v2/check", data=dict(
+                data, wordChoice="strict")) == ordinary
         for locale, text, optional in [
             ("ru-RU", "Ответ: необычный.", "missing_noun_at_end"),
             ("en-US", "It is 42km away.", "UNIT_SPACE"),
@@ -137,6 +197,11 @@ def test(partial, independent=False):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             list(pool.map(personal, range(6)))
         assert request(1, "/analyze?language=en&word=yrok")["readings"] == []
+        assert request(1, "/forms?language=en&word=showerheads")["lemma"] == "showerhead"
+        surface = urllib.parse.urlencode({"language": "ru", "word": "русско-испанского"})
+        assert any(r["lemma"] == "русско-испанский"
+                   for r in request(1, "/analyze?" + surface)["readings"])
+        assert "русско-испанскими" in request(1, "/forms?" + surface)["forms"]
 
         def check(i):
             if i % 2:

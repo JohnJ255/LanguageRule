@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rules>
+  <!-- A plural participle has no gender. In the singular require both
+       number and gender in one reading, not two unrelated alternatives. -->
+  <unification feature="ru_nominative_head">
+    <equivalence type="f"><token postag="PT:.*:Fem:Nom|NN:.*:Fem:Sin:Nom" postag_regexp="yes"/></equivalence>
+    <equivalence type="m"><token postag="PT:.*:Masc:Nom|NN:.*:Masc:Sin:Nom" postag_regexp="yes"/></equivalence>
+    <equivalence type="n"><token postag="PT:.*:Neut:Nom|NN:.*:Neut:Sin:Nom" postag_regexp="yes"/></equivalence>
+    <equivalence type="pl"><token postag="PT:.*:PL:Nom|NN:.*:PL:Nom" postag_regexp="yes"/></equivalence>
+  </unification>
   <!-- A lowercase adjective before a common noun is not a surname. -->
   <rule id="LR_RU_ATTRIBUTIVE_SURNAME">
     <pattern>
@@ -168,5 +176,49 @@
       <marker><and><token postag="VB:INF:.*" postag_regexp="yes"/><token postag="NN:Inanim:Fem:Sin:Nom"/></and></marker>
     </pattern>
     <disambig action="filter" postag="NN:Inanim:Fem:Sin:Nom"/>
+  </rule>
+  <!-- Initial evaluative phrase, not a dative head modified by the
+       following participle. Require an agreeing head after the comma. -->
+  <rule id="LR_RU_INTRODUCTORY_DATIVE">
+    <pattern>
+      <token postag="SENT_START"/>
+      <token postag="PREP">к</token>
+      <marker><token postag="NN:Inanim:.*:Sin:D" postag_regexp="yes" regexp="yes">сожалению|счастью|несчастью|радости|удивлению|ужасу|стыду|огорчению</token></marker>
+      <token>,</token>
+      <unify>
+        <feature id="ru_nominative_head"/>
+        <token postag="PT:.*:Nom" postag_regexp="yes"/>
+        <unify-ignore><token postag="ADV" min="0" max="2"/></unify-ignore>
+        <token postag="NN:(Anim|Inanim):.*:Nom" postag_regexp="yes"/>
+      </unify>
+    </pattern>
+    <disambig postag="PARENTHESIS"/>
+  </rule>
+  <!-- Two plural transitive predicates sharing one subject. A singular
+       inanimate noun before the second predicate cannot be its plural
+       subject. Do not infer this if a new subject could follow the verb.
+       Check dictionary readings because a final pronoun may also look
+       like an abbreviation before a period. -->
+  <rule id="LR_RU_FRONTED_SECOND_OBJECT">
+    <pattern raw_pos="yes">
+      <token postag="PNN:PL:Nom:P[123]" postag_regexp="yes"/>
+      <token postag="VB:Past:TRANS:.*:PL" postag_regexp="yes"/>
+      <token postag="NN:(Anim|Inanim):.*:V" postag_regexp="yes"/>
+      <token>и</token>
+      <marker>
+        <and>
+          <token postag="NN:Inanim:.*:Sin:Nom" postag_regexp="yes"/>
+          <token postag="NN:Inanim:.*:Sin:V" postag_regexp="yes">
+            <exception postag="NN:Inanim:.*:Sin:(Nom|V)" postag_regexp="yes" negate_pos="yes"/>
+          </token>
+        </and>
+      </marker>
+      <token postag="VB:Past:TRANS:.*:PL" postag_regexp="yes"/>
+      <token min="0" postag="PNN:.*:D:P[123]|NN:Anim:.*:D" postag_regexp="yes">
+        <exception postag="NN:.*:Nom" postag_regexp="yes"/>
+      </token>
+      <token regexp="yes">[.!?…]</token>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:.*:Sin:V"/>
   </rule>
 </rules>

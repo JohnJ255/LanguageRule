@@ -13,10 +13,13 @@ import re
 import subprocess
 from urllib.request import Request, urlopen
 
-from external import endpoints, key, local_checks, measure
+from external import corrupt, endpoints, key, local_checks, measure
 
 
 DATA = {
+    "ru-sentences": ("https://raw.githubusercontent.com/Russian-Learner-Corpus/rlc-annotated/"
+                     "c84fb2de7db3668c59cd8cda7f79642bc59d9ac3/sentences.csv",
+                     10623725, "2afd8fd075f8670ee7938e99e2efe033a4e038525c2bb50c1e471e410926be3d"),
     "ru": ("https://raw.githubusercontent.com/Russian-Learner-Corpus/rlc-annotated/"
            "c84fb2de7db3668c59cd8cda7f79642bc59d9ac3/rlc_test.csv",
            186675, "e4b62126633bb99be364e74321657c94c2c04c5996e5f5d4895df0a1a1746f25"),
@@ -83,7 +86,7 @@ def compact(source, target):
     return source[:left], *changes, source[a:]
 
 
-def selected(pairs, limit=160):
+def selected(pairs, limit=160, exclude=frozenset(), owners=None):
     refs = defaultdict(set)
     for src, dst in pairs:
         if not all(isinstance(t, str) and 15 <= len(t) <= 280 and t == t.strip()
@@ -92,6 +95,7 @@ def selected(pairs, limit=160):
             continue
         refs[src].add(dst)
     seen = set()
+    documents = set()
     for src in sorted(refs, key=key):
         if len(refs[src]) != 1 or src in seen:
             continue
@@ -99,19 +103,78 @@ def selected(pairs, limit=160):
         change = compact(src, dst)
         if change is None or dst in seen:
             continue
+        if src.casefold() in exclude or dst.casefold() in exclude:
+            continue
+        if owners is not None:
+            if len(owners[src]) != 1:
+                continue
+            doc, = owners[src]
+            if not doc or doc in documents:
+                continue
+            documents.add(doc)
         seen.update((src, dst))
         yield key(src), "human", *change
         if len(seen) == 2*limit:
             return
 
 
+def continuation(lang, limit):
+    previous = list(rows(lang))
+    if lang == "en":
+        # Greedy uniqueness can change if the old rows are filtered first.
+        # Recreate the old prefix before taking the next 240 accepted pairs.
+        records = list(selected(previous, 160 + limit))
+        return records[160:]
+    excluded = {s.casefold() for pair in previous for s in pair}
+    owners = defaultdict(set)
+    blocked = set()
+    pairs = []
+    for row in csv.DictReader(io.StringIO(download("ru-sentences").decode())):
+        doc = row["document_id"]
+        if row["text"].casefold() in excluded or row["corrected"].casefold() in excluded:
+            blocked.add(doc)
+        if row["status"].strip():
+            continue
+        src = row["text"]
+        owners[src].add(doc)
+        pairs.append((src, row["corrected"]))
+    eligible = ((s, t) for s, t in pairs if owners[s].isdisjoint(blocked))
+    return list(selected(eligible, limit, excluded, owners))
+
+
+def third(lang):
+    return continuation(lang, 240)
+
+
+def fourth(lang):
+    """Never inject into a human-edit evaluation pair from this or the prior split."""
+    return fourth_from(lang, continuation(lang, 1200))
+
+
+def fourth_from(lang, pool):
+    if len(pool) < 480:
+        raise ValueError("incomplete fourth split")
+    reserved = {a + word + d for _, _, a, b, c, d in pool[:480] for word in (b, c)}
+    candidates = [(doc, a + c + d) for doc, _, a, _, c, d in pool[480:]]
+    return {"human": pool[240:480], "injected": list(corrupt(lang, candidates, exclude=reserved))}
+
+
 if __name__ == "__main__":
-    args = endpoints(__doc__).parse_args()
+    parser = endpoints(__doc__)
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument("--third", action="store_true",
+                        help="one short edit per new RU document and the next 240 EN edits")
+    split.add_argument("--fourth", action="store_true",
+                       help="next 240 human edits plus 240 injections into distinct corrected texts")
+    args = parser.parse_args()
     result = {}
     for lang in ("ru", "en"):
         pair = local_checks(lang, args)
-        sample = list(selected(rows(lang)))
-        if len(sample) != {"ru": 61, "en": 160}[lang]:
+        if args.fourth:
+            result[lang] = {name: measure(sample, *pair) for name, sample in fourth(lang).items()}
+            continue
+        sample = third(lang) if args.third else list(selected(rows(lang)))
+        if len(sample) != (240 if args.third else {"ru": 61, "en": 160}[lang]):
             raise ValueError("unexpected coverage")
         result[lang] = measure(sample, *pair)
     print(json.dumps(result, sort_keys=True, allow_nan=False))

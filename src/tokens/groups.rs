@@ -167,6 +167,53 @@ pub(super) fn modal_adverb(prefix: &[Token], word: &Token) -> bool {
             || link.lower == "as" && word.lower == "well"))
 }
 
+// Questions and inverted conditionals can put the subject between
+// the modal and its bare infinitive. Require both a plural subject
+// reading and a separate verb; "he should walks" stays an error.
+pub(super) fn modal_subject(left: &[Token], noun: &Token, right: &[Token]) -> Option<usize> {
+    let (modal, prefix) = left.split_last()?;
+    if noun.first || !modal.has("MD") || !noun.has("NNS") || !noun.has("VBZ") {
+        return None;
+    }
+    let question = modal.first
+        || matches!(prefix, [.., wh, degree]
+        if !degree.first && wh.has("WRB") && (degree.has("JJ") || degree.has("RB")));
+    let conditional = modal.lower == "should"
+        && matches!(prefix, [.., verb, object] if !object.first && object.has("PRP_O") && verb.has("VB"));
+    if !question && !conditional {
+        return None;
+    }
+    let next = right.first()?;
+    let offset = usize::from(next.has("RB") && !next.has("VB"));
+    let verb = right.get(offset)?;
+    if next.first || verb.first || !verb.readings.iter().any(|r| r.pos == "VB") {
+        return None;
+    }
+    // A proper name followed by a predicate ("Will likes music")
+    // is not a modal question just because a noun also has a verb sense.
+    if modal.has("NNP")
+        && !right
+            .iter()
+            .take(12)
+            .take_while(|w| !w.first)
+            .any(|w| w.raw == "?")
+    {
+        return None;
+    }
+    Some(offset)
+}
+
+// A title-cased owner or full name after a preposition is not an
+// infinitive, even when the given name has a dictionary verb sense.
+pub(super) fn named_destination(t: &Token, right: &[Token]) -> bool {
+    t.has("NNP")
+        && t.raw.starts_with(char::is_uppercase)
+        && matches!(right, [next, ..]
+        if !next.first && next.space && next.raw.starts_with(char::is_uppercase)
+        && (next.has("NNP") || next.readings.is_empty())
+        && next.raw.chars().count() >= 3 && next.raw.chars().all(char::is_alphabetic))
+}
+
 // A numeric compound has one lexical head, unlike a range, version,
 // subtraction or a typo after a number. Keep the latter tokens available
 // for spelling and grammar checks. The caller confirms right adjacency.
@@ -336,6 +383,24 @@ fn russian(ts: &mut [Token]) {
 }
 
 fn english(ts: &mut [Token]) {
+    // A pair of coordinated verbs shares a single subject. Keep
+    // the old tags for queries about the individual lexical parts.
+    for i in 3..ts.len() {
+        if ts[i - 3].has("PRP_S")
+            && ts[i - 2].has("VBP")
+            && ts[i - 2].chunks.contains(&"B-VP")
+            && ts[i - 1].has("CC")
+            && matches!(ts[i - 1].lower.as_str(), "and" | "or")
+            && ts[i].has("VBP")
+            && ts[i - 2].readings.iter().all(|r| r.pos.starts_with("VB"))
+        {
+            for token in &mut ts[i - 1..=i] {
+                if !token.chunks.contains(&"I-VP") {
+                    token.chunks.push("I-VP");
+                }
+            }
+        }
+    }
     // A modal and a bare verb form a chain, but an ambiguous modal
     // (also a noun) is not itself the lexical head. Keep the beginning
     // of the nested bare VP visible alongside the outer continuation.

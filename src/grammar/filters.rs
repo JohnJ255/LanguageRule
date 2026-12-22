@@ -207,7 +207,13 @@ impl Filter {
         else {
             return false;
         };
-        let Some(caps) = find.captures(&token.lower) else {
+        // Extract a proper-name stem before normalizing the surface:
+        // "post-Rome" has a dictionary reading for Rome, not for rome.
+        // Keep the normalized fallback for lowercase-only patterns.
+        let Some(caps) = find
+            .captures(token.raw)
+            .or_else(|| find.captures(&token.lower))
+        else {
             return false;
         };
         let Some(stem) = caps.get(1) else {

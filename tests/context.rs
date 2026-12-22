@@ -2,6 +2,114 @@ use languagerule::{tokenize, Language, Lexicon, Packs};
 use std::{env, path::Path};
 
 #[test]
+fn nominal_slots_stay_distinct_from_homonymous_verbs() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in ["Have a rest!", "Have a look, then decide."] {
+        let ts = tokenize(&lex, text);
+        assert_eq!(ts[0].readings.len(), 1, "{ts:?}");
+        assert_eq!(ts[0].readings[0].pos, "VB");
+    }
+    for text in ["Look to Table B for details.", "Refer to Figure 4."] {
+        let ts = tokenize(&lex, text);
+        assert!(
+            ts[2].readings.iter().any(|r| r.pos.starts_with("NN")),
+            "{ts:?}"
+        );
+        assert!(!ts[2].readings.iter().any(|r| r.pos == "VB"), "{ts:?}");
+    }
+    for text in [
+        "Won't work on this project improve morale?",
+        "Will not work in this field require training?",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(
+            ts[2].readings.iter().any(|r| r.pos.starts_with("NN")),
+            "{ts:?}"
+        );
+        assert!(!ts[2].readings.iter().any(|r| r.pos == "VB"), "{ts:?}");
+    }
+    for (text, index) in [
+        ("Try to figure it out.", 2),
+        ("We won't work on your project.", 3),
+        ("Will not work on that day.", 2),
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[index].readings.iter().any(|r| r.pos == "VB"), "{ts:?}");
+    }
+}
+
+#[test]
+fn known_file_suffixes_keep_context_without_merging_sentences() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in [
+        "Update report.csv first.",
+        "Try login.php now.",
+        "See photo.JPG here.",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert_eq!(ts[2].raw, ".");
+        assert!(!ts[2].last && !ts[3].first, "{ts:?}");
+    }
+    for text in [
+        "We agreed. PDF is fine.",
+        "We agreed.Next came Ben.",
+        "We agreed.\n\nJSON is fine.",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[2].last && ts[3].first, "{ts:?}");
+    }
+}
+
+#[test]
+fn contextual_stems_retain_name_case_without_licensing_unknowns() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    let rules = languagerule::ContextRules::parse(
+        r#"<rules><rule id="event">
+        <pattern><marker><token regexp="yes">after-.*</token></marker><token postag="NNS"/></pattern>
+        <filter class="org.languagetool.rules.en.NoDisambiguationEnglishPartialPosTagFilter" args="no:1 regexp:after-([A-Z]?[a-z]+) postag_regexp:NNP"/>
+        <disambig action="ignore_spelling"/></rule></rules>"#,
+    ).unwrap();
+    let mut ts = tokenize(&lex, "after-London plans and after-table plans.");
+    rules.apply(&lex, &mut ts).unwrap();
+    assert!(ts[0].ignore_spelling && !ts[3].ignore_spelling, "{ts:?}");
+}
+
+#[test]
+fn finite_groups_distinguish_inverted_subjects_from_objects_and_names() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for (text, subject, verb) in [
+        ("Can dogs swim?", 1, 2),
+        ("Will dogs ever fly?", 1, 3),
+        ("How fast can dogs swim?", 3, 4),
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[subject].chunks.contains(&"E-NP-plural"), "{ts:?}");
+        assert!(ts[verb].chunks.contains(&"B-VP"), "{ts:?}");
+        assert!(ts[verb].readings.iter().all(|r| r.pos == "VB"));
+    }
+    let ts = tokenize(&lex, "Will likes fish.");
+    assert!(ts[1].readings.iter().any(|r| r.pos == "VBZ"));
+    let ts = tokenize(&lex, "They should walks home.");
+    assert!(ts[2].readings.iter().any(|r| r.pos == "VBZ"));
+    let ts = tokenize(&lex, "I swim and dance often.");
+    assert!(ts[2].chunks.contains(&"I-VP") && ts[3].chunks.contains(&"I-VP"));
+    let ts = tokenize(&lex, "I eat fruit and drink water.");
+    assert!(!ts[3].chunks.contains(&"I-VP"));
+    let ts = tokenize(&lex, "They wrote to Bill Norton.");
+    assert!(ts[3].readings.iter().all(|r| r.pos == "NNP"), "{ts:?}");
+    let ts = tokenize(&lex, "They need to bill us.");
+    assert!(ts[3].readings.iter().any(|r| r.pos == "VB"));
+    let ts = tokenize(&lex, "I'd like to swim.");
+    assert!(ts[2].chunks.contains(&"I-VP"), "{ts:?}");
+    let ts = tokenize(&lex, "The sooner, the better.");
+    assert!(ts[4].readings.iter().all(|r| r.pos == "JJR"), "{ts:?}");
+}
+
+#[test]
 fn english_heads_respect_partitives_quantities_and_prepositional_modifiers() {
     let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();

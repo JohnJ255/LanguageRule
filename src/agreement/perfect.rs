@@ -122,6 +122,45 @@ fn subject(prefix: &[Token], aux: &Token) -> bool {
     aux.lower == "had" || (aux.lower == "has") == third
 }
 
+// "have live here for years": the time adjunct constrains a finite
+// perfect, unlike "have live music here" or possessive "have work".
+fn duration(verb: &Token, tail: &[Token], lex: &Lexicon) -> Option<String> {
+    if verb
+        .original_readings()
+        .iter()
+        .any(|r| r.pos.starts_with("NN") || r.pos == "VBN")
+        || !verb.raw.chars().all(char::is_lowercase)
+    {
+        return None;
+    }
+    let [place, prep, rest @ ..] = tail else {
+        return None;
+    };
+    if !matches!(
+        place.lower.as_str(),
+        "here" | "there" | "abroad" | "together"
+    ) || !matches!(prep.lower.as_str(), "since" | "for")
+        || rest.len() < 2
+    {
+        return None;
+    }
+    let lemma = unique(
+        verb.original_readings()
+            .iter()
+            .filter(|r| r.pos == "VB")
+            .map(|r| r.lemma.clone()),
+    )?;
+    unique(
+        lex.generate(&lemma, |tag| tag == "VBN")
+            .into_iter()
+            .filter(|word| {
+                lex.analyze(word)
+                    .iter()
+                    .any(|r| r.lemma == lemma && r.pos == "VBN")
+            }),
+    )
+}
+
 pub(super) fn check(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
     for (index, aux) in ts.iter().enumerate() {
         if !matches!(aux.lower.as_str(), "has" | "had" | "have" | "'ve")
@@ -169,6 +208,22 @@ pub(super) fn check(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
         let [verb, tail @ ..] = rest else {
             continue;
         };
+        if let Some(form) = duration(verb, tail, lex) {
+            if !out
+                .iter()
+                .any(|f| f.span.start < verb.end && f.span.end > verb.start)
+            {
+                emit(
+                    out,
+                    verb,
+                    ID,
+                    false,
+                    "Use a past participle after the auxiliary “have”.",
+                    form,
+                );
+            }
+            continue;
+        }
         // Context selects the expected participle, not necessarily a
         // standard spelling. The dictionary also tags some past forms
         // as VBN, so inspect the original VBD evidence and noun guard.

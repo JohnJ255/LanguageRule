@@ -2,6 +2,86 @@ use languagerule::{Checker, Language, Lexicon, YoPolicy};
 use std::{collections::HashSet, path::Path, sync::Arc};
 
 #[test]
+fn productive_compounds_inherit_only_the_licensed_heads_inflections() {
+    let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    for lang in [Language::Russian, Language::English] {
+        let lex = Lexicon::load(Path::new(&root), lang).unwrap();
+        let (pairs, unknown): (&[(&str, &str, &str)], &[&str]) = if lang == Language::Russian {
+            (
+                &[
+                    ("русско-испанского", "русско-испанский", "русско-испанскими"),
+                    (
+                        "испанско-немецкими",
+                        "испанско-немецкий",
+                        "испанско-немецкая",
+                    ),
+                    (
+                        "англо-португальской",
+                        "англо-португальский",
+                        "англо-португальские",
+                    ),
+                ],
+                &[
+                    "русско-испанкский",
+                    "книжно-испанский",
+                    "русско-жаркий",
+                    "русско-испанка",
+                    "русско-русский",
+                    "две-русско-испанский",
+                    "испански-немецкая",
+                ],
+            )
+        } else {
+            (
+                &[
+                    ("showerheads", "showerhead", "showerhead"),
+                    ("doorframe", "doorframe", "doorframes"),
+                    ("washcloth", "washcloth", "washcloths"),
+                ],
+                &[
+                    "showershead",
+                    "showerheaded",
+                    "shoerhead",
+                    "gardenhead",
+                    "headshower",
+                    "treeguard",
+                    "showerframe",
+                    "showerheadguard",
+                ],
+            )
+        };
+        for &(word, lemma, other) in pairs {
+            let readings = lex.analyze(word);
+            assert!(!readings.is_empty(), "{word}");
+            assert!(
+                readings.iter().all(|r| {
+                    r.lemma == lemma
+                        && if lang == Language::English {
+                            r.pos.starts_with("NN")
+                        } else {
+                            r.pos.starts_with("ADJ:Posit:")
+                        }
+                }),
+                "{word}: {readings:?}"
+            );
+            let forms = lex.forms(word);
+            assert_eq!(forms.status, "confirmed", "{word}: {forms:?}");
+            assert_eq!(forms.lemma.as_deref(), Some(lemma));
+            assert!(forms.forms.contains(other), "{word}: {forms:?}");
+            assert!(!forms.forms.contains(word));
+            assert!(forms
+                .forms
+                .iter()
+                .all(|form| lex.analyze(form).iter().all(|r| r.lemma == lemma)));
+        }
+        for word in unknown {
+            assert!(lex.analyze(word).is_empty(), "{word}");
+            assert_eq!(lex.forms(word).status, "unknown", "{word}");
+        }
+    }
+}
+
+#[test]
 fn spelling_exceptions_are_local_and_require_independent_evidence() {
     let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let root = Path::new(&root);

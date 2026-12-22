@@ -1,7 +1,9 @@
-//! Productive Russian compounds. These are spelling decisions, not proof
-//! that the compound has one lemma, nor that an apposition makes sense.
+//! Productive compounds. Spelling alone is not proof that a compound
+//! has one lemma, nor that an apposition makes sense.
 use crate::{Lexicon, Reading, Speller, Token};
 use std::collections::BTreeSet;
+
+pub(crate) mod productive;
 
 // In two-part names with a fixed first element only the noun declines.
 // Require the *whole* dual-capital nominative in the spelling dictionary:
@@ -233,6 +235,9 @@ pub(crate) fn accepts(lex: &Lexicon, word: &str) -> bool {
     }
     if prefix == "пол" {
         return half(lex, tail);
+    }
+    if !productive::readings(lex, word).is_empty() {
+        return true;
     }
     if parts.len() != 1 || prefix == "полу" {
         return false;

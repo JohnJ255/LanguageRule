@@ -139,6 +139,15 @@ profile. Both respect disabled rules. The Rust library's `Checker::check`
 and `check_with_yo` retain the full profile for compatibility. Use
 `check_with_options` with `CheckLevel::Default` to match ordinary HTTP.
 
+Russian and English accept an independent `wordChoice=off` (default) or
+`wordChoice=strict` option. In Rust, use `Checker::check_with_word_choice`
+with `WordChoice::Strict`. The additional category `WORD_CHOICE` contains
+tentative suggestions, not automatic corrections. For example, “a slice
+of breed” can suggest “bread”. Use `disabledRules=LR_EN_WORD_CHOICE` or
+`LR_RU_WORD_CHOICE` to suppress these hints. Ordinary XML checks keep
+their own IDs and take precedence. Capitalization alone does not make an
+unknown word a name. Evidence from repeated mentions stays within the request.
+
 A match includes `offset` and `length` in UTF-16, `message`, `rule.id`,
 `rule.category` and `replacements` with a `value` per suggestion. In JavaScript,
 use `text.slice(offset, offset + length)` on the original text. Suggestions
@@ -184,12 +193,14 @@ python3 -B tests/prose.py --corpus holdout --min-fixes 30 --min-first 29 --max-a
 python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --min-first 32 --details
 python3 -B tests/prose.py --corpus preview --min-fixes 24 --min-first 24 --max-alerts 1 --details
 python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --max-alerts 1 --details
-python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
+python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 1 --details
 python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
 python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
-python3 -B tests/prose.py --corpus contrast --min-fixes 11 --min-first 11 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus contrast --require-clean --min-fixes 12 --min-first 11 --details
+python3 -B tests/prose.py --corpus scope --min-fixes 16 --min-first 15 --max-alerts 1 --details
+python3 -B tests/prose.py --corpus frames --min-fixes 8 --min-first 8 --max-alerts 6 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
@@ -198,14 +209,26 @@ sentence. A successful suggestion has to restore the entire target sentence.
 Diagnostics on the corrected version count separately. The sentences are
 synthetic regression and transfer tests, not a measure of accuracy on
 arbitrary prose. The first eleven regression sets yielded 592 full repairs out of
-592, with five diagnostics on the corrected texts. On `sieve`, now also a
+592, with four diagnostics on the corrected texts. On `sieve`, now also a
 regression set, the checker restored 80 of 80 sentences, 79 with the first suggestion,
-with no diagnostics on the corrected texts. On `contrast` it restored 23 of
-24 sentences, 22 with the first suggestion. One English surname still
-triggered a false alarm. The default packs use 15 original
-Russian and 12 English context rules. The separate audit of external XML does not install
+with no diagnostics on the corrected texts. On `contrast` it restored all
+24 sentences, 23 with the first suggestion, with no alerts on controls.
+On `scope` it restored all 32 sentences (31 first choices), with one
+remaining control alert. On the unseen `frames` set both versions restored
+17 of 32 sentences, with six controls still flagged. Neither version fixed
+the eight real-word confusions. These synthetic results do not establish parity.
+The [fifth evaluation](docs/word-choice.md) covers 960 new external pairs,
+repeated names and 36 new real-word confusions. The default mode repaired
+2 of those 36 confusions, strict hints 6. This is limited coverage, not
+general semantic understanding. The 80 directed rules are original local
+cues. The separate [statistical index](docs/word-pairs.md) is not shipped
+or required by CI.
+The default packs use 17 original Russian and 18 English context rules.
+The separate audit of external XML does not install
 those rules. See the [context rule format](languages/Readme_EN.md),
-[new external samples, human edits and control alerts](docs/precision.md),
+[fourth external evaluation and error analysis](docs/frames.md),
+[third external evaluation and remaining limitations](docs/context-quality.md),
+[previous external samples, human edits and control alerts](docs/precision.md),
 [first external spelling and text restoration results](docs/external.md) and
 [methodology](docs/quality-method.md) (Russian), and
 [benchmarks](BENCHMARKS.md) for historical measurements.

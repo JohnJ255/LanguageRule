@@ -181,8 +181,15 @@ impl Action {
                             None => i,
                         };
                         let src = &ts[j];
-                        let lemma = src
-                            .readings
+                        // If the pattern matched a dictionary reading explicitly,
+                        // keep its lemma even after the native pass narrowed it
+                        // to a different homograph (e.g. leaves: leaf / leave).
+                        let readings = if p.raw {
+                            src.original_readings()
+                        } else {
+                            &src.readings
+                        };
+                        let lemma = readings
                             .iter()
                             .find(|r| r.pos == *pos)
                             .or_else(|| src.readings.first())

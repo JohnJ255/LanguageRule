@@ -16,6 +16,7 @@ jobs:
       - run: python3 -B -m unittest discover -s tools -f
       - run: python3 -B -m unittest discover -s tests -f
       - run: docker build --target core-test -t proof-core-test .
+      - run: docker build --target word-pairs -t proof-pairs:pilot .
       - run: docker build --build-arg DATA=independent -t proof-independent .
       - run: python3 -B tests/service.py --independent
       - run: docker build --target test -t proof-test .
@@ -28,12 +29,14 @@ jobs:
       - run: python3 -B tests/prose.py --corpus generalization --require-clean --min-fixes 32 --min-first 32 --details
       - run: python3 -B tests/prose.py --corpus preview --min-fixes 24 --min-first 24 --max-alerts 1 --details
       - run: python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --max-alerts 1 --details
-      - run: python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
+      - run: python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 1 --details
       - run: python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
       - run: python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
       - run: python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
       - run: python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
-      - run: python3 -B tests/prose.py --corpus contrast --min-fixes 11 --min-first 11 --max-alerts 1 --details
+      - run: python3 -B tests/prose.py --corpus contrast --require-clean --min-fixes 12 --min-first 11 --details
+      - run: python3 -B tests/prose.py --corpus scope --min-fixes 16 --min-first 15 --max-alerts 1 --details
+      - run: python3 -B tests/prose.py --corpus frames --min-fixes 8 --min-first 8 --max-alerts 6 --details
       - run: docker run --rm --network=none --memory=544m --memory-swap=768m proof-local:6.8 --coverage
       - run: docker build --target replay -t proof-replay .
       - name: Check the 39 English XML rows independently against their own annotations

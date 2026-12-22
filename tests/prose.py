@@ -12,7 +12,8 @@ from service import docker
 
 MIN_PAIRS = {"prose": 32, "validation": 24, "transfer": 20, "holdout": 30,
              "generalization": 32, "preview": 24, "acceptance": 16, "field": 24,
-             "frontier": 30, "bridge": 32, "crossing": 32, "sieve": 40, "contrast": 12}
+             "frontier": 30, "bridge": 32, "crossing": 32, "sieve": 40, "contrast": 12,
+             "scope": 16, "frames": 16}
 
 
 def pairs(corpus):
@@ -133,7 +134,10 @@ def score(image, options, baseline):
 
         def check(code, sentence):
             locale = {"ru": "ru-RU", "en": "en-US"}[code]
-            with op(api + "check", urlencode(dict(language=locale, text=sentence)).encode(), timeout=15) as r:
+            fields = dict(language=locale, text=sentence)
+            if options.word_choice and not baseline:
+                fields["wordChoice"] = "strict"
+            with op(api + "check", urlencode(fields).encode(), timeout=15) as r:
                 return json.load(r)["matches"]
 
         outcomes = {}
@@ -167,6 +171,7 @@ def main(options):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--details", action="store_true")
+    parser.add_argument("--word-choice", action="store_true", help="strict hints on the candidate only")
     parser.add_argument("--corpus", choices=tuple(MIN_PAIRS), default="prose")
     parser.add_argument("--image", default="proof-local:6.8", help="trusted local build only")
     parser.add_argument("--require-clean", action="store_true")

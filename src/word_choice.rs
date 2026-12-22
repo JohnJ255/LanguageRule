@@ -1,0 +1,254 @@
+//! Sparse, directed lexical hints. Unlike the offline n-gram experiment,
+//! this module never collects statistics from user requests.
+mod rules;
+use crate::{Finding, Language, Speller, Token};
+use std::collections::HashSet;
+
+/// Необязательная проверка выбора между двумя словарными словами.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum WordChoice {
+    /// Только обычные проверки, включая уже существующие XML-правила.
+    #[default]
+    Off,
+    /// Дополнительные подсказки по узким контекстам. Не автозамена.
+    Strict,
+}
+
+struct Rule {
+    source: &'static str,
+    target: &'static str,
+    // Alternatives in reading order, separated by '|'. Longer alternatives
+    // subsume their prefixes; a single token cannot vote multiple times.
+    left: &'static str,
+    right: &'static str,
+    veto: &'static str,
+    threshold: u8,
+    require_both: bool,
+}
+
+fn adjacent(text: &str, a: &Token, b: &Token) -> bool {
+    !a.last
+        && !b.first
+        && a.end < b.start
+        && text[a.end..b.start]
+            .chars()
+            .all(|c| matches!(c, ' ' | '\t' | '\u{a0}' | '\u{202f}'))
+}
+
+fn evidence(text: &str, ts: &[Token], i: usize, patterns: &str, left: bool) -> u8 {
+    patterns
+        .split('|')
+        .filter(|p| !p.is_empty())
+        .filter_map(|pattern| {
+            let n = pattern.split(' ').count();
+            let start = if left { i.checked_sub(n)? } else { i + 1 };
+            let group = ts.get(start..start + n)?;
+            let window = if left { &ts[start..=i] } else { &ts[i..=i + n] };
+            (group
+                .iter()
+                .map(|t| t.lower.as_str())
+                .eq(pattern.split(' '))
+                && window.windows(2).all(|w| adjacent(text, &w[0], &w[1])))
+            .then_some(n as u8)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn blocked(ts: &[Token], i: usize, veto: &str) -> bool {
+    if veto.is_empty() {
+        return false;
+    }
+    let mut lo = i;
+    let mut hi = i;
+    while i - lo < 6 && lo > 0 && !ts[lo].first {
+        lo -= 1;
+    }
+    while hi - i < 6 && hi + 1 < ts.len() && !ts[hi].last {
+        hi += 1;
+    }
+    ts[lo..=hi]
+        .iter()
+        .any(|t| veto.split('|').any(|v| v == t.lower))
+}
+
+fn choose(
+    text: &str,
+    ts: &[Token],
+    i: usize,
+    rules: &[Rule],
+    lang: Language,
+) -> Option<&'static str> {
+    let mut target = None;
+    for rule in rules.iter().filter(|r| r.source == ts[i].raw) {
+        let left = evidence(text, ts, i, rule.left, true);
+        let right = evidence(text, ts, i, rule.right, false);
+        if (rule.require_both && (left == 0 || right == 0))
+            || left + right < rule.threshold
+            || blocked(ts, i, rule.veto)
+        {
+            continue;
+        }
+        // Left evidence alone is unsafe before a nominal head. For example,
+        // “turn off the right” may continue with “lamp” or “cooling unit”.
+        if lang == Language::English
+            && right == 0
+            && ts.get(i + 1).is_some_and(|next| {
+                adjacent(text, &ts[i], next) && (next.has("NN") || next.has("JJ"))
+            })
+        {
+            continue;
+        }
+        if target.is_some_and(|old| old != rule.target) {
+            return None;
+        }
+        target = Some(rule.target);
+    }
+    target
+}
+
+pub(crate) fn suggest(
+    text: &str,
+    ts: &[Token],
+    lang: Language,
+    speller: &Speller,
+    disabled: &HashSet<&str>,
+    personal: &HashSet<String>,
+) -> Vec<Finding> {
+    let (rules, id, label) = match lang {
+        Language::Russian => (rules::RU, "LR_RU_WORD_CHOICE", "Выбор слова"),
+        Language::English => (rules::EN, "LR_EN_WORD_CHOICE", "Word choice"),
+        Language::Text => return Vec::new(),
+    };
+    if disabled.contains(id) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, t) in ts.iter().enumerate() {
+        if t.ignore_spelling || t.raw != t.lower || personal.contains(t.raw) {
+            continue;
+        }
+        let Some(target) = choose(text, ts, i, rules, lang) else {
+            continue;
+        };
+        if !speller.accepts(t.raw) || !speller.accepts(target) {
+            continue;
+        }
+        let message = match lang {
+            Language::Russian => format!("Возможно, вы имели в виду «{target}»?"),
+            _ => format!("Did you mean “{target}”?"),
+        };
+        out.push(Finding::new(
+            t.start..t.end,
+            id,
+            "WORD_CHOICE",
+            label,
+            &message,
+            vec![target.into()],
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_thresholds_are_reachable_with_bounded_context() {
+        for rules in [rules::RU, rules::EN] {
+            let mut unique = HashSet::new();
+            for r in rules {
+                assert_ne!(r.source, r.target);
+                assert!(unique.insert((r.source, r.target, r.left, r.right, r.threshold)));
+                for s in [r.source, r.target] {
+                    assert!(s.chars().all(char::is_lowercase) && !s.is_empty(), "{s}");
+                }
+                let mut max = 0;
+                for (s, veto) in [(r.left, false), (r.right, false), (r.veto, true)] {
+                    if s.is_empty() {
+                        continue;
+                    }
+                    let n = s
+                        .split('|')
+                        .map(|p| {
+                            assert!(
+                                p.split(' ').all(|w| !w.is_empty() && w.to_lowercase() == w),
+                                "{p}"
+                            );
+                            p.split(' ').count() as u8
+                        })
+                        .max()
+                        .unwrap();
+                    if veto {
+                        assert_eq!(n, 1);
+                    } else {
+                        assert!(n <= 3);
+                        max += n;
+                    }
+                }
+                assert!((1..=max).contains(&r.threshold), "{}", r.source);
+            }
+        }
+    }
+
+    #[test]
+    fn evidence_does_not_stack_cross_boundaries_or_break_ties() {
+        let rule = Rule {
+            source: "cat",
+            target: "hat",
+            left: "a|had a",
+            right: "on",
+            veto: "toy",
+            threshold: 3,
+            require_both: true,
+        };
+        let other = Rule {
+            target: "bat",
+            ..rule
+        };
+        let check = |s: &str, rules: &[Rule]| {
+            let mut cursor = 0;
+            let ts: Vec<_> = s
+                .split_whitespace()
+                .map(|word| {
+                    let start = cursor + s[cursor..].find(word).unwrap();
+                    cursor = start + word.len();
+                    let mut t = Token::capture(word, start, cursor);
+                    t.lower = word.into();
+                    t.first = start == 0;
+                    t.last = word.ends_with('.');
+                    t
+                })
+                .collect();
+            choose(
+                s,
+                &ts,
+                ts.iter().position(|t| t.raw == "cat").unwrap(),
+                rules,
+                Language::English,
+            )
+        };
+        assert_eq!(
+            check("had a cat on", std::slice::from_ref(&rule)),
+            Some("hat")
+        );
+        for s in [
+            "had a cat",
+            "had a\ncat on",
+            "had a cat on a toy",
+            "toy had a cat on",
+        ] {
+            assert_eq!(check(s, std::slice::from_ref(&rule)), None);
+        }
+        let frame = Rule {
+            threshold: 2,
+            right: "on|on top",
+            ..rule
+        };
+        assert_eq!(check("had a cat", std::slice::from_ref(&frame)), None);
+        assert_eq!(check("cat on top", std::slice::from_ref(&frame)), None);
+        assert_eq!(check("a cat on", &[frame]), Some("hat"));
+        assert_eq!(check("had a cat on", &[rule, other]), None);
+    }
+}

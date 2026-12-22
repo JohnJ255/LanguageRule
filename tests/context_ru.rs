@@ -3,6 +3,103 @@ use languagerule::{tokenize, Packs};
 use std::{env, path::Path};
 
 #[test]
+fn introductory_phrases_and_fronted_objects_need_an_independent_subject() {
+    let data = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let root = Path::new(&data);
+    let packs = Packs::load(root, &root.join("languages"), Some("ru"), false).unwrap();
+    let pack = packs.by_code("ru").unwrap();
+    let lex = &pack.lexicon;
+    let engine = pack.checker.as_ref().unwrap();
+    let check = |text| {
+        engine
+            .check(text, &Default::default(), &Default::default())
+            .unwrap()
+    };
+    for (text, word, tag) in [
+        (
+            "К сожалению, лежащая здесь книга пропала.",
+            "сожалению",
+            "PARENTHESIS",
+        ),
+        (
+            "К счастью, оставшиеся здесь люди вернулись.",
+            "счастью",
+            "PARENTHESIS",
+        ),
+        (
+            "Они прочитали рассказ и письмо отправили нам.",
+            "письмо",
+            ":Sin:V",
+        ),
+        ("Мы забрали пакет и ответ передали им.", "ответ", ":Sin:V"),
+        (
+            "Вы написали ответ и конверт передали брату.",
+            "конверт",
+            ":Sin:V",
+        ),
+        ("Они забрали пакет и ответ передали.", "ответ", ":Sin:V"),
+    ] {
+        let tokens = tokenize(lex, text);
+        let head = tokens.iter().find(|t| t.raw == word).unwrap();
+        assert_eq!(head.original_readings(), lex.analyze(word), "{text}");
+        assert!(
+            !head.readings.is_empty() && head.readings.iter().all(|r| r.pos.ends_with(tag)),
+            "{text}: {head:?}"
+        );
+        let hits = check(text);
+        assert!(hits.is_empty(), "{text}: {hits:?}");
+    }
+    for (text, word, id) in [
+        (
+            "Я подошёл к собаке, лежащая рядом с воротами.",
+            "собаке",
+            "Soglasovanie_NN_PT_2",
+        ),
+        (
+            "К ребёнку, живущая здесь давно, пришли друзья.",
+            "ребёнку",
+            "Soglasovanie_NN_PT_2",
+        ),
+        (
+            "Они передали письмо и солдаты бросили оружие.",
+            "солдаты",
+            "Prep_i",
+        ),
+        (
+            "Они прислали ответ и пакет получил курьер.",
+            "пакет",
+            "Prep_i",
+        ),
+        (
+            "Мы прочли письмо и пакет передали курьеры.",
+            "пакет",
+            "Prep_i",
+        ),
+    ] {
+        let tokens = tokenize(lex, text);
+        let head = tokens.iter().find(|t| t.raw == word).unwrap();
+        let mut expected = lex.analyze(word);
+        assert_eq!(head.original_readings(), expected, "{text}");
+        // The native preposition pass already selects dative after к.
+        if id == "Soglasovanie_NN_PT_2" {
+            expected.retain(|r| r.pos.ends_with(":D"));
+        }
+        assert_eq!(head.readings, expected, "{text}");
+        let hits = check(text);
+        assert!(hits.iter().any(|m| m.rule.id == id), "{text}: {hits:?}");
+    }
+    for text in [
+        "Она стремится к счастью, которое ей обещали.",
+        "К счастью, оставшаяся здесь люди вернулись.",
+        "К счастью. Лежащая здесь книга пропала.",
+    ] {
+        let tokens = tokenize(lex, text);
+        let head = tokens.iter().find(|t| t.raw == "счастью").unwrap();
+        assert_eq!(head.readings, lex.analyze("счастью"), "{text}");
+    }
+}
+
+#[test]
 fn russian_governors_resolve_case_and_homographs_without_changing_the_dictionary() {
     let data = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let root = Path::new(&data);

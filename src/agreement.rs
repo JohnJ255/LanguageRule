@@ -3,6 +3,7 @@
 use crate::{morphology::title, Finding, Lexicon, Reading, Replacement, Token};
 use std::collections::{BTreeSet, HashMap};
 
+mod complements;
 mod control;
 mod en_number;
 mod infinitive;
@@ -83,6 +84,7 @@ pub(crate) fn english(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
         let Some(first) = ts.first() else { continue };
         control::check(text, ts, out);
         en_number::partitive(ts, out);
+        complements::english(text, ts, lex, out);
         perfect::check(ts, lex, out);
         // A gerund with its own predicate is a valid subject. Only suggest
         // a contraction in a complete sentence with no finite predicate.
@@ -508,6 +510,7 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
         }
         true
     });
+    complements::russian(tokens, lex, out);
     // Enrich existing warnings. Supplemental matches below keep the
     // corresponding IDs and markers, including when a rule is disabled.
     let mut gender = HashMap::new();

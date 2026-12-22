@@ -1,10 +1,12 @@
+mod entities;
 mod orthography;
+mod ranking;
 mod resolve;
 
 use crate::{
     morphology::title,
     tokens::{try_tokenize, Token},
-    valid_word, Grammar, Language, Lexicon, Speller,
+    valid_word, Grammar, Language, Lexicon, Speller, WordChoice,
 };
 use regex::{Captures, Regex};
 use serde::Serialize;
@@ -252,6 +254,25 @@ impl Checker {
         yo: YoPolicy,
         level: CheckLevel,
     ) -> Result<Vec<Match>, &'static str> {
+        self.check_with_word_choice(text, disabled, personal, yo, level, WordChoice::Off)
+    }
+
+    /// Как [`Self::check_with_options`], но позволяет отдельно включить
+    /// контекстные подсказки [`WordChoice`] для русского и английского.
+    /// Подсказки не вытесняют и не меняют другие замечания.
+    ///
+    /// # Ошибки
+    ///
+    /// Те же ограничения, что у [`Self::check`].
+    pub fn check_with_word_choice(
+        &self,
+        text: &str,
+        disabled: &HashSet<&str>,
+        personal: &HashSet<String>,
+        yo: YoPolicy,
+        level: CheckLevel,
+        choice: WordChoice,
+    ) -> Result<Vec<Match>, &'static str> {
         if text.encode_utf16().count() > 20000 {
             return Err("text too long");
         }
@@ -353,16 +374,37 @@ impl Checker {
             pos += c.len_utf16();
         }
         utf16[text.len()] = pos;
-        let mut matches = vec![];
-        for f in out {
-            let end = f.span.end;
-            matches.push(Match {
-                offset: utf16[f.span.start],
-                length: utf16[end] - utf16[f.span.start],
-                message: f.message,
-                rule: f.rule,
-                replacements: f.replacements,
+        let project = |f: Finding| Match {
+            offset: utf16[f.span.start],
+            length: utf16[f.span.end] - utf16[f.span.start],
+            message: f.message,
+            rule: f.rule,
+            replacements: f.replacements,
+        };
+        let mut matches: Vec<_> = out.map(project).collect();
+        if choice == WordChoice::Strict {
+            let mut hints = crate::word_choice::suggest(
+                text,
+                &tokens,
+                self.lexicon.lang,
+                &self.speller,
+                disabled,
+                personal,
+            );
+            // Compare only against resolved, non-overlapping results. Never
+            // add a speculative alternative to an existing repair.
+            let mut i = 0;
+            hints.retain(|hint| {
+                let start = utf16[hint.span.start];
+                while i < matches.len() && matches[i].offset + matches[i].length <= start {
+                    i += 1;
+                }
+                i == matches.len() || matches[i].offset >= utf16[hint.span.end]
             });
+            if !hints.is_empty() {
+                matches.extend(hints.into_iter().map(project));
+                matches.sort_by_key(|m| m.offset);
+            }
         }
         Ok(matches)
     }
@@ -379,6 +421,7 @@ impl Checker {
         let m = |key: &str| self.messages.get(key).map(String::as_str).unwrap_or("");
         let mut opening = "";
         let mut consecutive = 0usize;
+        let entities = entities::Mentions::recognize(text, tokens, ru);
         for (i, t) in tokens.iter().enumerate() {
             let prev = i.checked_sub(1).map(|j| &tokens[j]);
             let next = tokens.get(i + 1);
@@ -671,6 +714,7 @@ impl Checker {
             }
             if t.ignore_spelling
                 || self.speller.accepts(&w)
+                || (!ru && self.speller.closed_noun(t))
                 || (ru
                     && t.lower
                         .strip_prefix("пол")
@@ -688,15 +732,11 @@ impl Checker {
             if cache.len() >= 256 && !cache.contains_key(t.raw) {
                 return Err("distinct misspelling limit");
             }
-            let mut replacements = cache
+            let (mut replacements, needs_head) = cache
                 .entry(t.raw)
                 .or_insert_with(|| {
-                    if ru && w.contains('-') {
-                        let values =
-                            crate::compounds::corrections(&self.lexicon, &self.speller, &w);
-                        if !values.is_empty() {
-                            return values;
-                        }
+                    if w.contains('-') {
+                        return self.speller.compound_choices(&self.lexicon, &w);
                     }
                     if ru {
                         if t.lower
@@ -704,7 +744,7 @@ impl Checker {
                             .is_some_and(|s| crate::compounds::half(&self.lexicon, s))
                         {
                             if let Some((offset, _)) = w.char_indices().nth(3) {
-                                return vec![format!("{}-{}", &w[..offset], &w[offset..])];
+                                return (vec![format!("{}-{}", &w[..offset], &w[offset..])], false);
                             }
                         }
                     }
@@ -725,16 +765,33 @@ impl Checker {
                             words.truncate(20);
                         }
                     }
-                    words
+                    (words, false)
                 })
                 .clone();
+            if needs_head {
+                replacements.retain(|word| {
+                    !t.last
+                        && next.is_some_and(|head| {
+                            &text[t.end..head.start] == " "
+                                && orthography::modifier(&self.lexicon, &self.speller, word, head)
+                        })
+                });
+            }
+            if let Some((_, sep)) = t.raw.match_indices(['‐', '‑']).next() {
+                if w.matches('-').count() == 1 {
+                    for word in &mut replacements {
+                        *word = word.replacen('-', sep, 1);
+                    }
+                }
+            }
             // Only alternatives are cached; the same token may be a name
             // here but a misspelling outside this particular group.
-            if (replacements.is_empty() && orthography::name(text, tokens, i, ru))
+            if entities.protects(i, t, &self.lexicon, &replacements)
+                || orthography::name(text, tokens, i, &self.lexicon, &replacements)
                 || (!ru
                     && !t.last
                     && w.contains('-')
-                    && replacements.iter().all(|s| s.contains('-'))
+                    && replacements.iter().all(|s| s.contains(['-', '‐', '‑']))
                     && next.is_some_and(|n| {
                         &text[t.end..n.start] == " "
                             && orthography::modifier(&self.lexicon, &self.speller, &w, n)
@@ -742,6 +799,8 @@ impl Checker {
             {
                 continue;
             }
+            // Context belongs to an occurrence, never to the spelling cache.
+            ranking::order(&self.lexicon, ru, prev, t, next, &mut replacements);
             if let Some(split) = self.speller.article_split(t, prev, next) {
                 replacements.retain(|s| s != &split);
                 replacements.insert(0, split);

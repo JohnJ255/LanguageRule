@@ -265,7 +265,7 @@ impl Lexicon {
         })
     }
 
-    fn lookup(&self, word: &str, out: &mut Vec<Reading>) {
+    pub(crate) fn lookup(&self, word: &str, out: &mut Vec<Reading>) {
         let Some(key) = self.lang.encode(word) else {
             return;
         };
@@ -290,7 +290,8 @@ impl Lexicon {
         }
     }
 
-    /// Возвращает словарные разборы без учёта соседних слов. Для неизвестной
+    /// Возвращает словарные разборы без учёта соседних слов, в том числе
+    /// для продуктивных сочетаний с подтверждённой главной частью. Для неизвестной
     /// или недопустимой формы список пуст. Для разбора в контексте см.
     /// [`crate::tokenize`] и [`crate::Token::original_readings`].
     pub fn analyze(&self, word: &str) -> Vec<Reading> {
@@ -317,6 +318,14 @@ impl Lexicon {
             }
         {
             self.lookup(&title(&lower), &mut result);
+        }
+        if result.is_empty()
+            && crate::compounds::productive::parts(self.lang, &lower).is_some()
+            && (word == lower || upper || word == title(&lower))
+            && !self.removed.contains_key(&word)
+            && !self.removed.contains_key(&lower)
+        {
+            return crate::compounds::productive::readings(self, &lower);
         }
         result
     }
@@ -364,6 +373,48 @@ impl Lexicon {
     // XML transformations request inflections, not a confirmed dictionary
     // family. The latter requires a separate ambiguity check in forms().
     pub(crate) fn generate(&self, lemma: &str, accept: impl Fn(&str) -> bool) -> BTreeSet<String> {
+        use crate::compounds::productive;
+        let forms = self.dictionary_forms(lemma, &accept);
+        if !forms.is_empty() {
+            return forms;
+        }
+        let Some((prefix, head)) = productive::parts(self.lang, lemma) else {
+            return forms;
+        };
+        // An existing dictionary entry takes precedence even if the
+        // requested tag is absent. Never recurse into compound generation.
+        let mut direct = Vec::new();
+        self.lookup(lemma, &mut direct);
+        if !direct.is_empty()
+            || self.removed.contains_key(lemma)
+            || !productive::readings(self, lemma)
+                .iter()
+                .any(|r| r.lemma == lemma)
+        {
+            return forms;
+        }
+        if self.lang == Language::English {
+            // Only two potential surfaces in these regular countable
+            // noun classes. Validate both, including the singular: the
+            // synthesis dictionary does not always include bare nouns.
+            return [lemma.to_owned(), format!("{lemma}s")]
+                .into_iter()
+                .filter(|word| {
+                    productive::readings(self, word)
+                        .iter()
+                        .any(|r| r.lemma == lemma && accept(&r.pos))
+                })
+                .collect();
+        }
+        self.dictionary_forms(head, |tag| {
+            productive::head_tag(self.lang, tag) && accept(tag)
+        })
+        .into_iter()
+        .map(|word| format!("{prefix}{word}"))
+        .collect()
+    }
+
+    fn dictionary_forms(&self, lemma: &str, accept: impl Fn(&str) -> bool) -> BTreeSet<String> {
         let mut forms = BTreeSet::new();
         // A synthesis key is lemma|POS. Removal counts include the POS bytes.
         if let Some(rows) = self.reverse.get(lemma) {

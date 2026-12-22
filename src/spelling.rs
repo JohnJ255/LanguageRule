@@ -7,6 +7,8 @@ use std::{
     path::Path,
 };
 
+const SEARCH_BUDGET: usize = 60000;
+
 pub struct Speller {
     lang: Language,
     dict: Option<Fsa>,
@@ -113,6 +115,20 @@ impl Speller {
                 && self.frequency(&lower).is_some())
     }
 
+    pub(crate) fn closed_noun(&self, token: &crate::Token) -> bool {
+        let Some((stem, head)) = crate::compounds::productive::closed_parts(&token.lower) else {
+            return false;
+        };
+        !self.prohibited.contains(token.raw)
+            && !self.prohibited.contains(&token.lower)
+            && token
+                .original_readings()
+                .iter()
+                .any(|r| crate::compounds::productive::head_tag(Language::English, &r.pos))
+            && self.accepts(stem)
+            && self.accepts(head)
+    }
+
     fn in_graph(&self, graph: &Fsa, word: &str) -> bool {
         self.lang
             .encode(word)
@@ -203,6 +219,11 @@ impl Speller {
     /// DP columns are bytes in the dictionary encoding, not document offsets.
     /// A fixed node budget bounds time on very dense prefixes.
     pub fn replacements(&self, word: &str) -> Vec<String> {
+        let mut budget = SEARCH_BUDGET;
+        self.suggest(word, &mut budget, true)
+    }
+
+    fn suggest(&self, word: &str, budget: &mut usize, allow_far: bool) -> Vec<String> {
         let Some(dict) = self.dict.as_ref() else {
             return vec![];
         };
@@ -224,7 +245,7 @@ impl Speller {
             speller: self,
             key: &key,
             initial,
-            budget: 60000,
+            budget: *budget,
             limit: 1,
             path: vec![],
             found: HashMap::new(),
@@ -249,9 +270,40 @@ impl Speller {
         }
         // Expanding every common single typo to distance two floods
         // results with unrelated words. Both passes share the same budget.
-        if search.found.is_empty() && key.len() > 4 {
+        if allow_far && search.found.is_empty() && key.len() > 4 {
             search.limit = 2;
             search.visit(dict, dict.root, &row, &row);
+        }
+        *budget = search.budget;
+        // A late vowel may follow both strokes of a doubled consonant.
+        // Standard adjacent transpositions count this as two edits and
+        // skip it entirely if an unrelated one-letter neighbour exists.
+        // Verify the rotated spelling by one lookup; no new graph search.
+        if self.lang == Language::English
+            && allow_far
+            && lower.len() >= 5
+            && lower.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            for (i, triple) in lower.as_bytes().windows(3).enumerate().skip(1) {
+                if triple[0] != triple[1]
+                    || b"aeiou".contains(&triple[0])
+                    || !b"aeiou".contains(&triple[2])
+                {
+                    continue;
+                }
+                let mut candidate = lower.clone().into_bytes();
+                candidate[i..i + 3].rotate_right(1);
+                let candidate = String::from_utf8(candidate).expect("ASCII letters");
+                if let Some(freq) = self.frequency(&candidate) {
+                    // Retain a closer rival until context can break the tie.
+                    let rank = (2, Hint::Transpose, 255 - freq);
+                    search
+                        .found
+                        .entry(candidate)
+                        .and_modify(|r| *r = (*r).min(rank))
+                        .or_insert(rank);
+                }
+            }
         }
         let no_neighbor = search.found.is_empty();
         for (split, _) in lower.char_indices().skip(1) {
@@ -304,6 +356,78 @@ impl Speller {
             })
             .take(20)
             .collect()
+    }
+
+    // These productive forms are not necessarily dictionary entries.
+    // Keep them separate from replacements(), used by the XML filters.
+    // The bool marks tentative EN premodifiers, not stand-alone words.
+    pub(crate) fn compound_choices(&self, lex: &crate::Lexicon, word: &str) -> (Vec<String>, bool) {
+        let ru = self.lang == Language::Russian;
+        let mut words = if ru {
+            crate::compounds::corrections(lex, self, word)
+        } else {
+            vec![]
+        };
+        let mut budget = SEARCH_BUDGET;
+        if words.is_empty() {
+            words = self.suggest(word, &mut budget, true);
+        }
+        if ru && !words.is_empty() {
+            let caps = word == word.to_uppercase();
+            let mut seen = HashSet::new();
+            words.retain_mut(|candidate| {
+                if let Some(name) = crate::compounds::proper_compound(lex, self, candidate) {
+                    *candidate = name;
+                }
+                if caps {
+                    *candidate = candidate.to_uppercase();
+                }
+                candidate != word && seen.insert(candidate.clone())
+            });
+        }
+        if !words.is_empty() || budget == 0 || word.chars().count() > 48 {
+            return (words, false);
+        }
+        let Some((first, last)) = word.split_once('-') else {
+            return (words, false);
+        };
+        if ![first, last].iter().all(|part| {
+            part.chars().count() >= 3
+                && part.chars().all(|c| {
+                    if ru {
+                        matches!(c, 'А'..='Я' | 'а'..='я' | 'Ё' | 'ё')
+                    } else {
+                        c.is_ascii_alphabetic()
+                    }
+                })
+        }) {
+            return (words, false);
+        }
+        // RU already tries tail corrections and noun inflection above.
+        // Never make a Cartesian product of guesses for two unknown halves.
+        let (part, left) = match (self.accepts(first), self.accepts(last)) {
+            (false, true) => (first, true),
+            (true, false) if !ru => (last, false),
+            _ => return (words, false),
+        };
+        // One edit with the remaining graph budget, without splitting the
+        // unknown side into two words or changing the known half.
+        for value in self.suggest(part, &mut budget, false) {
+            if !value.chars().all(char::is_alphabetic) {
+                continue;
+            }
+            let choice = if left {
+                format!("{value}-{last}")
+            } else {
+                format!("{first}-{value}")
+            };
+            if !self.prohibited.contains(&choice)
+                && (!ru || crate::compounds::accepts(lex, &choice.to_lowercase()))
+            {
+                words.push(choice);
+            }
+        }
+        (words, !ru)
     }
 
     // A missing interior letter leaves both boundaries intact. A suffix

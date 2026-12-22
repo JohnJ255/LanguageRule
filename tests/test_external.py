@@ -1,12 +1,67 @@
 """Offline checks for selection and scoring; no third-party examples."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import external as ext
 import natural
+import fifth
 
 
 class External(unittest.TestCase):
+    def test_choice_measurement_separates_new_hints_from_control_alerts(self):
+        opts = SimpleNamespace(reference_port=1, candidate_port=2, baseline_port=3)
+        rows = {"selection": [(0, "choice", "A ", "pin", "pen", ".")]}
+        output = StringIO()
+
+        def response(port, lang, text, reference, word_choice=False):
+            self.assertEqual((reference, word_choice), (port == 1, port == 2))
+            if port == 3 or (port == 1) == (text == "A pin."):
+                return []
+            category = "WORD_CHOICE" if word_choice else "TEST"
+            return [dict(rule=dict(id="ADVICE", category=dict(id=category, name=category)),
+                         offset=2, length=3, message="", replacements=[dict(value="pen")])]
+
+        with patch.object(fifth, "request", response), patch.object(ext, "request", response), \
+                redirect_stdout(output):
+            fifth.evaluate("en", opts, rows)
+        first = json.loads(output.getvalue().splitlines()[0].split(" ", 3)[3])
+        self.assertEqual(first["choice_messages"], 1)
+        self.assertEqual(first["control_ids"], {"lt": [["ADVICE", 1]], "lr": []})
+        self.assertEqual(first["changes"]["gained_first"], 1)
+
+    def test_fifth_reserves_original_edits_and_both_sides_of_previous_injections(self):
+        rows = [(i, "human", f"{i}. ", "rain", "snow", ".") for i in range(735)]
+        injections = [(480, "swap", "long ", "wasp", "swap", ".")]
+        for i, collision in enumerate(("480. SNOW", "480. rain", "long wasp", "long swap", "79. snow")):
+            rows[481+i] = (481+i, "human", "", collision, "other", ".")
+        with patch.object(natural, "continuation", return_value=rows), \
+                patch.object(natural, "fourth_from", return_value={"injected": injections}):
+            self.assertEqual(fifth.human("ru"), rows[486:726])
+            del rows[725:]
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                fifth.human("ru")
+
+    def test_fourth_splits_reserve_both_sides_and_never_inject_into_human_sample(self):
+        with patch.object(ext, "words", return_value=range(960)) as words:
+            self.assertEqual(ext.sample("en-spelling", {"en": b"x"}, False, fourth=True),
+                             list(range(720, 960)))
+            words.assert_called_once_with("en", b"x", 960)
+        with self.assertRaises(ValueError):
+            ext.sample("ru-injected", {}, False, fourth=True)
+        rows = [(i, "human", f"{i}. " + "purple window " * 5, "s", "t", ".") for i in range(800)]
+        with patch.object(natural, "continuation", return_value=rows):
+            result = natural.fourth("en")
+        self.assertEqual(result["human"], rows[240:480])
+        self.assertEqual(len(result["injected"]), 240)
+        self.assertTrue(all(r[0] >= 480 for r in result["injected"]))
+        with patch.object(natural, "continuation", return_value=rows[:479]):
+            with self.assertRaises(ValueError):
+                natural.fourth("en")
+
     def test_partial_evaluation_is_explicit_and_does_not_change_sampling(self):
         with patch.object(ext, "download", side_effect=lambda name: name.encode()):
             self.assertEqual(set(ext.inputs(ext.TASKS)), set(ext.SOURCES))
@@ -25,6 +80,36 @@ class External(unittest.TestCase):
         with patch.object(ext, "words", return_value=range(480)) as words:
             self.assertEqual(ext.sample("en-spelling", {"en": b"data"}, True), list(range(240, 480)))
             words.assert_called_once_with("en", b"data", 480)
+
+    def test_third_slice_drops_previous_articles_and_both_spelling_forms(self):
+        with patch.object(ext, "words", return_value=range(720)) as words:
+            self.assertEqual(ext.sample("ru-spelling", {"ru": b"x"}, False, True), list(range(480, 720)))
+            words.assert_called_once_with("ru", b"x", 720)
+        with self.assertRaises(ValueError):
+            ext.sample("ru-injected", {}, True, True)
+
+        def passages(_, lang, split):
+            return [(lang + split, "first" + split), ("unused" + split, "last" + split)]
+
+        def corrupt(lang, rows, exclude=None):
+            if exclude is not None:
+                self.assertEqual(exclude, {"before", "after"})
+                return [doc for doc, _ in rows]
+            return [(rows[0][0], "drop", "", "before", "after", "")]
+
+        with patch.object(ext, "passages", passages), patch.object(ext, "corrupt", corrupt):
+            result = ext.sample("en-injected", {"flores": b""}, False, True)
+            self.assertEqual(result, ["unuseddevtest", "unuseddev"])
+
+    def test_independent_documents_do_not_repeat_sources_or_previous_targets(self):
+        pairs = [(f"Here we see {n} bird.", f"Here we see {n} birds.") for n in range(2, 8)]
+        owners = {s: {str(i // 2)} for i, (s, _) in enumerate(pairs)}
+        owners[pairs[-1][0]].add("ambiguous")
+        excluded = {pairs[-2][1].casefold(), pairs[0][0].casefold()}
+        selected = list(natural.selected(pairs, 5, excluded, owners))
+        self.assertEqual(len(selected), 2)
+        self.assertEqual(selected, list(natural.selected(reversed(pairs), 5, excluded, owners)))
+        self.assertIn(ext.key(pairs[1][0]), {row[0] for row in selected})
 
     def test_authentic_edit_selection_preserves_variants_of_small_changes(self):
         for source, target in [
@@ -55,6 +140,33 @@ class External(unittest.TestCase):
         report = ext.measure(rows, lambda t, ref: hits(t, "" if ref else "xz"), lambda t: hits(t, "y"))
         self.assertEqual((report["lt"]["tp"], report["baseline"]["tp"], report["lr"]["tp"]), (0, 0, 1))
         self.assertEqual((report["cleared_controls"], report["newly_alerted_controls"]), (1, 1))
+        self.assertEqual(report["lr_minus_baseline"]["recall"], 0.5)
+        self.assertEqual(report["changes"], dict(gained_first=1, gained_any=1, lost_first=0, lost_any=0,
+                                                fewer_control_messages=1, more_control_messages=1,
+                                                fewer_source_extras=0, more_source_extras=0))
+
+    def test_lost_first_is_not_a_lost_option_and_an_already_alerted_control_can_get_worse(self):
+        def hits(*options):
+            return [{"rule": {"id": "X", "category": {"id": "", "name": ""}}, "message": "",
+                     "offset": 0, "length": 1, "replacements": [{"value": s} for s in options]}]
+
+        result = ext.measure([("doc", "word", "", "x", "y", "")],
+                             lambda t, _: hits("z", "y") if t == "x" else hits("x") * 3,
+                             lambda t: hits("y"))
+        delta = result["changes"]
+        self.assertEqual((delta["lost_first"], delta["lost_any"]), (1, 0))
+        self.assertEqual((result["newly_alerted_controls"], delta["more_control_messages"]), (0, 2))
+        self.assertEqual(delta["more_source_extras"], 1)
+
+    def test_ru_excludes_entire_recognizable_previous_documents_even_if_flagged(self):
+        data = ("document_id,status,text,corrected\n"
+                "1,,These birds flies.,These birds fly.\n"
+                "2,,This boat float.,This boat floats.\n"
+                "1,review,OLD text,OLD goal\n").encode()
+        with patch.object(natural, "download", return_value=data), \
+                patch.object(natural, "rows", return_value=[("Old text", "Old goal")]):
+            result = natural.third("ru")
+        self.assertEqual([ext.key("This boat float.")], [row[0] for row in result])
 
     def test_samples_are_reproducible_disjoint_and_single_target(self):
         en = b" samplee->sample\n samplee->samples\n samples->sample\n abcde->fghij,lmnop"
