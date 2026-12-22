@@ -334,10 +334,12 @@ fn native_tokens<'a>(
                         && n.raw.starts_with(char::is_uppercase)
                         && p.raw != "I")
                     || match lex.lang {
-                        Language::English => matches!(
-                            p.lower.as_str(),
-                            "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
-                        ),
+                        Language::English => {
+                            matches!(
+                                p.lower.as_str(),
+                                "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
+                            ) || groups::abbreviation(&result[..i], n)
+                        }
                         Language::Russian => {
                             matches!(
                                 p.lower.as_str(),
@@ -401,6 +403,14 @@ fn native_tokens<'a>(
                     // After an inverted copula, "right", "back" and
                     // "like" may be complements, not finite verbs.
                     t.prefer(|tag| tag.starts_with("JJ") || tag.starts_with("RB") || tag == "IN");
+                } else if prev == "n't"
+                    && p.is_some_and(|t| !t.first)
+                    && left.len() >= 2
+                    && matches!(left[left.len() - 2].lower.as_str(), "do" | "does" | "did")
+                    && n.is_some_and(|o| o.has("PRP_O"))
+                {
+                    // A lexical verb takes the object after negative do.
+                    t.prefer(|tag| tag == "VB");
                 } else if prev == "it" && t.lower == "worth" && n.is_some_and(|n| n.has("VBG")) {
                     // In the predicate "worth doing", neither "worth"
                     // nor the participle is the head of a possessive NP.
@@ -507,24 +517,26 @@ fn native_tokens<'a>(
                     && (prev == "this" && t.has("VBZ")
                         || prev != "this"
                             && (t.has("VBP") || t.has("VB") && !t.has("VBZ") && !t.has("VBD")))
-                    && (n.is_some_and(|o| {
-                        o.has("PRP_O")
-                            || o.has("PRP$")
-                            || matches!(o.lower.as_str(), "a" | "an" | "the")
-                    }) || (p.is_some_and(|p| !p.first)
-                        && left.len() >= 2
-                        && n.is_none_or(|o| matches!(o.raw, "." | "?" | "!"))
-                        && matches!(
-                            left[left.len() - 2].lower.as_str(),
-                            "do" | "did"
-                                | "will"
-                                | "would"
-                                | "can"
-                                | "could"
-                                | "should"
-                                | "hope"
-                                | "that"
-                        )))
+                    && (prev == "this" && t.lower == "does" && n.is_some_and(|o| o.lower == "not")
+                        || n.is_some_and(|o| {
+                            o.has("PRP_O")
+                                || o.has("PRP$")
+                                || matches!(o.lower.as_str(), "a" | "an" | "the")
+                        })
+                        || (p.is_some_and(|p| !p.first)
+                            && left.len() >= 2
+                            && n.is_none_or(|o| matches!(o.raw, "." | "?" | "!"))
+                            && matches!(
+                                left[left.len() - 2].lower.as_str(),
+                                "do" | "did"
+                                    | "will"
+                                    | "would"
+                                    | "can"
+                                    | "could"
+                                    | "should"
+                                    | "hope"
+                                    | "that"
+                            )))
                 {
                     // A demonstrative followed by a predicate and a
                     // direct object is the subject, not a determiner.
@@ -544,7 +556,7 @@ fn native_tokens<'a>(
                     t.prefer(|s| {
                         s.starts_with("NN")
                             || s.starts_with("JJ")
-                            || matches!(s, "VBG" | "VBN" | "RB")
+                            || matches!(s, "VBG" | "VBN" | "RB" | "CD")
                     });
                 } else if prev == "to"
                     && t.has("NNP")
@@ -586,7 +598,9 @@ fn native_tokens<'a>(
                     && !left[left.len() - 2].last
                 {
                     t.prefer(|tag| tag == "VB");
-                } else if matches!(prev, "i" | "we" | "you" | "they" | "he" | "she" | "it") {
+                } else if matches!(prev, "i" | "we" | "you" | "they" | "he" | "she" | "it")
+                    && !groups::possible_complement(left, t)
+                {
                     t.prefer(|s| s.starts_with("VB") || s == "MD");
                 }
             }
@@ -797,10 +811,16 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 if k > 0 && t.first {
                     break;
                 }
-                if t.has("PRP")
-                    && !t.has("PRP$")
-                    && !(t.has("DT") && ts.get(i + k + 1).is_some_and(|n| !n.first && n.has("JJ")))
-                {
+                if t.has("PRP") && !t.has("PRP$") {
+                    // A floating quantifier after its subject ("they all
+                    // returned") cannot introduce a new modified noun.
+                    if k == 0
+                        && t.has("DT")
+                        && (t.first || !ts[i - 1].chunks.iter().any(|c| c.starts_with("E-NP")))
+                        && ts.get(i + 1).is_some_and(|n| !n.first && n.has("JJ"))
+                    {
+                        continue;
+                    }
                     if k == 0 {
                         head = Some(i)
                     }
@@ -821,7 +841,25 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 if head.is_none() && groups::compound_modifier(ts, i, i + k) {
                     continue;
                 }
+                // In a counted plural NP the number is a modifier, not a
+                // singular head, even if it also has a noun reading.
+                if t.has("CD") {
+                    if let Some(offset) = groups::counted_plural(&ts[i + k + 1..]) {
+                        head = Some(i + k + 1 + offset);
+                        break;
+                    }
+                }
                 if t.has("NN") {
+                    if head.is_some()
+                        && t.has("IN")
+                        && !t.has("VB")
+                        && !t.has("JJ")
+                        && ts.get(i + k + 1).is_some_and(|n| {
+                            !n.first && (n.has("CD") || n.has("NN") || n.has("VBG") || n.has("DT"))
+                        })
+                    {
+                        break;
+                    }
                     if k > 0 && head.is_some() && groups::predicate(ts, i + k) {
                         break;
                     }

@@ -119,7 +119,7 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | Ядро, HTTP, импортёр, документация | Собственная реализация LanguageRule 0.1.0, LGPL-2.1-or-later | Код не содержит дистрибутивов или сторонних словарей |
 | Интерпретатор, морфология, календарные и языковые фильтры | Реализация на Rust по структурам данных/параметрам правил 6.8, собственные эвристики разбора и согласования | Имена фильтров — ключи совместимости. Это не копия классов и не гарантия эквивалентности. Проверить возможную производность до публикации |
 | Пакет xx, синтетические тесты, примеры в руководстве, расширения ru/rules | Оригинальные материалы LanguageRule, LGPL-2.1-or-later | Не требуют отдельного набора 6.8 для распространения исходного кода; правила ru проверяются вместе со словарями |
-| `languages/{ru,en}/rules/usage.xml`, `src/agreement.rs`, `src/agreement/`, `src/checker/resolve.rs` | Собственные шаблоны, ограничения, приоритеты и алгоритмы LanguageRule, LGPL-2.1-or-later. Идентификаторы совместимости относятся к архиву 6.8 | В Git нет выгрузок сторонних правил, таблиц приоритетов или внешних словарей |
+| `languages/{ru,en}/rules/usage.xml`, `languages/en/rules/complements.xml`, `src/agreement.rs`, `src/agreement/`, `src/checker/resolve.rs` | Собственные шаблоны, ограничения, приоритеты и алгоритмы LanguageRule, LGPL-2.1-or-later. Идентификаторы совместимости относятся к архиву 6.8 | В Git нет выгрузок сторонних правил, таблиц приоритетов или внешних словарей |
 | `tests/prose.tsv`, `tests/validation.tsv` | 64 + 48 собственных синтетических пар LanguageRule, версия 1, LGPL-2.1-or-later | Придуманные предложения, не цитаты из книг, не выгрузки пользовательских данных или примеров 6.8 |
 | `tests/transfer.tsv` | Ещё 40 собственных синтетических пар LanguageRule, версия 1, LGPL-2.1-or-later | Проверка переноса на новые предложения, без переноса данных из архива или внешних текстов |
 | `tests/holdout.tsv` | Вторая контрольная выборка: 60 новых синтетических пар LanguageRule, LGPL-2.1-or-later | Составлены для этой проверки, без внешнего корпуса, данных клиентов или примеров 6.8 |
@@ -149,6 +149,40 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 [класть и положить](https://gramota.ru/spravka/vopros/262866)
 и [указателем Розенталя для «по-над»](https://old-rozental.ru/orfograf_uk.php?oid=2813).
 Тексты справочников не входят в репозиторий.
+
+## External evaluation inputs
+
+Only the original [evaluation code](tests/external.py), synthetic unit tests,
+hashes and [aggregate metrics](docs/external.md) are included. These external
+datasets are **not** covered by the project license. Opt-in local evaluation
+only: no copies or adaptations in Git, build, image, CI or service. We select,
+filter and frame word pairs and artificially corrupt selected sentences in
+memory. No endorsement by dataset authors is implied.
+
+* Russian spelling: Kseniia Varlamova, Ildar Khabutdinov, Andrey Grabovoy,
+  [Open access dataset for Spelling Correction in Russian, v1](https://data.mendeley.com/datasets/mpwdrr6y3v/1),
+  DOI 10.17632/mpwdrr6y3v.1, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Only `test_pairs.csv`, SHA-256 `b32c9866a6b69906950859a85a6966e319584dc58b3def0ecbe09274091824f4`.
+* English spelling: Wikipedia contributors,
+  [Lists of common misspellings/For machines, revision 1199637275](https://en.wikipedia.org/w/index.php?title=Wikipedia:Lists_of_common_misspellings/For_machines&oldid=1199637275),
+  [contributors and history](https://en.wikipedia.org/w/index.php?title=Wikipedia:Lists_of_common_misspellings/For_machines&action=history),
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) under the
+  [Wikimedia terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use).
+  Raw revision SHA-256 `3b6a9290e5aaad968da7ec769a5174adb45247688ef7ae097fd2dd80237a3050`.
+* Bilingual text: NLLB Team et al. (2022), Goyal et al. (2022),
+  [original FLORES-200](https://github.com/facebookresearch/flores/blob/main/flores200/README.md),
+  [license and full citations](https://huggingface.co/datasets/facebook/flores),
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  Public archive SHA-256 `b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6`,
+  `devtest` only (`rus_Cyrl`, `eng_Latn` and source article metadata).
+
+If sharing data separately, retain credit, source and license links, notices
+and identify modifications; adaptations of BY-SA material must stay under
+the same or a compatible license. Do not impose additional restrictions.
+Review underlying rights, privacy and access conditions separately. Not used:
+[RULEC-GEC](https://github.com/arozovskaya/RULEC-GEC) requires an agreement
+to obtain the data; [JFLEG](https://github.com/keisks/jfleg) has a noncommercial
+restriction. No requests for access were made.
 
 ## Local input inventory
 

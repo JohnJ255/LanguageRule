@@ -152,6 +152,51 @@ impl Speller {
         result
     }
 
+    // The context-free graph search suppresses one-letter splits when
+    // there is a close neighbour. The syntax can favour an article and
+    // a quantifier instead. Rank per occurrence, never in the word cache.
+    pub(crate) fn article_split(
+        &self,
+        token: &crate::Token,
+        prev: Option<&crate::Token>,
+        next: Option<&crate::Token>,
+    ) -> Option<String> {
+        if self.lang != Language::English
+            || token.last
+            || token.raw != token.lower && !(token.first && token.raw == title(&token.lower))
+        {
+            return None;
+        }
+        let noun = token.lower.strip_prefix('a')?;
+        let next = next?;
+        let comparable =
+            next.has("JJR") || next.has("RBR") || matches!(next.lower.as_str(), "more" | "less");
+        let quantifier = match noun {
+            "lot" => comparable || next.lower == "of",
+            "bit" | "little" => comparable || next.lower == "too",
+            "few" => next.has("NNS"),
+            "couple" => next.lower == "of",
+            _ => false,
+        };
+        // "will allot more time", "to allot fewer seats" are verbs.
+        if !quantifier
+            || next.lower != "of"
+                && !token.first
+                && prev.is_some_and(|p| {
+                    p.has("MD")
+                        || p.has("TO")
+                        || p.has("PRP_S")
+                        || matches!(p.lower.as_str(), "do" | "does" | "did")
+                })
+            || !self.accepts("a")
+            || !self.accepts(noun)
+        {
+            return None;
+        }
+        let article = if token.raw.starts_with('A') { "A" } else { "a" };
+        Some(format!("{article} {noun}"))
+    }
+
     /// Optimal-string-alignment distance with adjacent transpositions.
     /// DP columns are bytes in the dictionary encoding, not document offsets.
     /// A fixed node budget bounds time on very dense prefixes.

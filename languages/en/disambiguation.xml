@@ -120,4 +120,15 @@
     </pattern>
     <disambig action="filter" postag="VBD"/>
   </rule>
+  <!-- After a misplaced negator, the following bare verb selects
+       the modal, not the lexical senses of can and will. -->
+  <rule id="LR_EN_NEGATED_MODAL">
+    <pattern>
+      <token regexp="yes">I|you|she|he|it|we|they</token>
+      <token regexp="yes">no|not</token>
+      <marker><token regexp="yes" postag="MD">can|will</token></marker>
+      <token postag="VB"/>
+    </pattern>
+    <disambig action="filter" postag="MD"/>
+  </rule>
 </rules>

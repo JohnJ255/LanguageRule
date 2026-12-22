@@ -91,7 +91,49 @@ fn productive_compounds_require_a_compatible_construction_not_two_dictionary_hit
         let hits = engine.check(text, &disabled, &HashSet::new()).unwrap();
         assert!(hits.iter().all(|m| m.rule.id != join), "{text}: {hits:?}");
     }
+    // The spelling dictionary may only list the nominative of a
+    // two-part place name. Its inflection must retain both capitals.
+    for (word, expected) in [
+        ("санкт-Петербурге", "Санкт-Петербурге"),
+        ("Санкт-петербургом", "Санкт-Петербургом"),
+        ("нью-Йорка", "Нью-Йорка"),
+        ("Нью-йорке", "Нью-Йорке"),
+        ("Санкт‑петербургу", "Санкт‑Петербургу"),
+    ] {
+        let text = format!("🙂 Вот {word}.");
+        let id = "MORFOLOGIK_RULE_RU_RU";
+        let hits = engine.check(&text, &disabled, &HashSet::new()).unwrap();
+        let hit = hits
+            .iter()
+            .find(|m| m.rule.id == id)
+            .unwrap_or_else(|| panic!("{text}: {hits:?}"));
+        assert_eq!((hit.offset, hit.length), (7, word.encode_utf16().count()));
+        assert_eq!(hit.replacements[0].value, expected, "{hits:?}");
+        for (sample, skip, personal) in [
+            (
+                format!("🙂 Вот {expected}."),
+                disabled.clone(),
+                HashSet::new(),
+            ),
+            (text.clone(), HashSet::from([id]), HashSet::new()),
+            (
+                text.clone(),
+                disabled.clone(),
+                HashSet::from([word.to_string()]),
+            ),
+        ] {
+            let other = engine.check(&sample, &skip, &personal).unwrap();
+            assert!(other.iter().all(|m| m.rule.id != id), "{sample}: {other:?}");
+        }
+    }
     let samples = [
+        (true, "Санкт-Петербрга"),
+        (true, "Нью-Йоркк"),
+        (true, "Санкт-учителем"),
+        (false, "Санкт-Петербург"),
+        (false, "Нью-Йорк"),
+        (false, "Санкт-Петербурга"),
+        (false, "Нью-Йорком"),
         (true, "человек-вампиром"),
         (true, "красно-жолтый"),
         (true, "рыже-бегал"),

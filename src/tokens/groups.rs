@@ -3,6 +3,64 @@
 //! for case, number and gender.
 use super::{Language, Reading, Token};
 
+// A period after a reference label or an abbreviated unit is not a
+// sentence boundary when the reference or measured noun follows.
+pub(super) fn abbreviation(prefix: &[Token], next: &Token) -> bool {
+    let Some((label, before)) = prefix.split_last() else {
+        return false;
+    };
+    if matches!(label.lower.as_str(), "fig" | "chap" | "sec" | "vol") {
+        return super::number(next)
+            || next.raw.len() == 1 && next.raw != "I" && next.raw.starts_with(char::is_uppercase);
+    }
+    let (count, unit) = label.lower.split_once('-').unwrap_or(("", &label.lower));
+    matches!(unit, "oz" | "lb" | "ft")
+        && next.raw.starts_with(char::is_lowercase)
+        && next.has("NN")
+        && if count.is_empty() {
+            before.last().is_some_and(super::number)
+        } else {
+            count.bytes().all(|b| b.is_ascii_digit())
+        }
+}
+
+// The surface forms "it" and "you" may be objects. Keep a possible
+// adjective ("kept it dry") or direct object ("send you reports")
+// available for context rules. Avoid crossing a boundary or treating
+// the subject of an inverted auxiliary as an object.
+pub(super) fn possible_complement(left: &[Token], word: &Token) -> bool {
+    let [.., verb, pronoun] = left else {
+        return false;
+    };
+    !pronoun.first
+        && !word.first
+        && verb.has("VB")
+        && !verb
+            .readings
+            .iter()
+            .any(|r| matches!(r.lemma.as_str(), "be" | "have") || r.lemma == "do" && r.pos != "VBG")
+        && match pronoun.lower.as_str() {
+            "it" => word.has("JJ") && !word.has("VBZ"),
+            "you" => word.has("NNS") && word.has("VBZ"),
+            _ => false,
+        }
+}
+
+pub(super) fn counted_plural(tail: &[Token]) -> Option<usize> {
+    for (i, token) in tail.iter().take(4).enumerate() {
+        if token.first {
+            break;
+        }
+        if token.has("NNS") {
+            return Some(i);
+        }
+        if !token.has("JJ") {
+            break;
+        }
+    }
+    None
+}
+
 // A numeric compound has one lexical head, unlike a range, version,
 // subtraction or a typo after a number. Keep the latter tokens available
 // for spelling and grammar checks. The caller confirms right adjacency.
@@ -73,6 +131,25 @@ pub(super) fn predicate(ts: &[Token], i: usize) -> bool {
             Some(n)
         };
         return main.is_some_and(|v| v.readings.iter().any(|r| r.pos == "VB"));
+    }
+    // Sentence-initial singular determiner + unambiguous common noun:
+    // never infer a subject inside a preceding preposition's object. An
+    // ambiguous plural/finite verb is a predicate before an adverb
+    // or a terminal stop, not another part of the noun group.
+    if t.has("VBZ")
+        && t.has("NNS")
+        && (n.has("RB") || matches!(n.raw, "." | "!" | "?"))
+        && i >= 2
+        && !ts[i - 1].first
+        && ts[i - 2].first
+        && matches!(ts[i - 2].lower.as_str(), "a" | "an" | "each")
+        && ts[i - 1].has("NN")
+        && ts[i - 1]
+            .readings
+            .iter()
+            .all(|r| matches!(r.pos.as_str(), "NN" | "NN:UN" | "NN:U"))
+    {
+        return true;
     }
     // "A sound plan to ..." ends in a noun, despite the potential
     // present-tense reading of "plan". Require agreement with a plural

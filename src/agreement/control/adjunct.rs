@@ -154,6 +154,19 @@ fn anchor(ts: &[Token]) -> bool {
 // object. After "want leave" they can describe a request for time off.
 fn schedule(ts: &[Token]) -> bool {
     match ts {
+        [prep, duration @ ..]
+            if prep.has("IN") && matches!(prep.lower.as_str(), "after" | "in") =>
+        {
+            let units = &["second", "minute", "hour", "day", "week"];
+            match duration {
+                [amount, unit] => {
+                    (amount.has("CD") || matches!(amount.lower.as_str(), "a" | "an" | "one"))
+                        && noun_in(unit, units)
+                }
+                [a, few, unit] => a.lower == "a" && few.lower == "few" && noun_in(unit, units),
+                _ => false,
+            }
+        }
         [day] => matches!(day.lower.as_str(), "today" | "tonight" | "tomorrow"),
         [day, part] if matches!(day.lower.as_str(), "this" | "tomorrow") => {
             matches!(part.lower.as_str(), "morning" | "afternoon" | "evening")

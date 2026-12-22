@@ -4,6 +4,7 @@ use crate::{morphology::title, Finding, Lexicon, Reading, Replacement, Token};
 use std::collections::{BTreeSet, HashMap};
 
 mod control;
+mod en_number;
 mod infinitive;
 mod perfect;
 mod ru;
@@ -81,6 +82,7 @@ pub(crate) fn english(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
         };
         let Some(first) = ts.first() else { continue };
         control::check(text, ts, out);
+        en_number::partitive(ts, out);
         perfect::check(ts, lex, out);
         // A gerund with its own predicate is a valid subject. Only suggest
         // a contraction in a complete sentence with no finite predicate.
@@ -179,6 +181,9 @@ pub(crate) fn english(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
                             | "news"
                     );
                 if !uncertain && plural != singular {
+                    if singular {
+                        en_number::present(verb, lex, out);
+                    }
                     let correction = match (plural, verb.lower.as_str()) {
                         (false, "were") => Some("was"),
                         (true, "was") => Some("were"),
@@ -262,7 +267,7 @@ fn nominative(reading: &Reading) -> Option<&str> {
 
 // Locative phrase + past predicate + postposed subject. The transitive
 // case is unsafe if the following noun could be a direct object.
-fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
+fn postposed(text: &str, ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
     let Some([verb, tail @ ..]) = ru::postposed_predicate(ts) else {
         return;
     };
@@ -356,6 +361,42 @@ fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
     ) else {
         return;
     };
+    // In the inverse case, the verb and the noun independently agree:
+    // repair only the nominative modifier. Do not infer case from an
+    // ambiguous object of a transitive verb.
+    if let Some(a) = adj.filter(|a| {
+        target == old
+            && target != "PL"
+            && numeral.is_none()
+            && past.pos.contains(":INTR:")
+            && !subject.has("VB:")
+            && !a.has("NN:")
+            && !a.has("VB:")
+            && a.raw == a.lower
+            && !exact(a, &format!("ADJ:Posit:{target}:Nom"))
+    }) {
+        let tag = format!("ADJ:Posit:{target}:Nom");
+        if let Some(form) = unique(
+            a.readings
+                .iter()
+                .filter(|r| {
+                    matches!(
+                        r.pos.as_str(),
+                        "ADJ:Posit:Masc:Nom" | "ADJ:Posit:Fem:Nom" | "ADJ:Posit:Neut:Nom"
+                    )
+                })
+                .flat_map(|r| lex.generate(&r.lemma, |p| p == tag)),
+        ) {
+            out.push(Finding::new(
+                a.start..subject.end,
+                "Unify_Adj_NN_gender",
+                "GRAMMAR",
+                "Грамматика",
+                "Проверьте согласование определения с подлежащим.",
+                vec![format!("{form}{}", &text[a.end..subject.end])],
+            ));
+        }
+    }
     if target == old
         || adj.is_some_and(|a| !exact(a, &format!("ADJ:Posit:{target}:Nom")))
         || numeral.is_some_and(|n| !exact(n, &format!("Num:{target}:Nom")))
@@ -438,6 +479,12 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
     // A literal predicate is not the indefinite expression targeted by
     // the XML warning. Restrict this exception to the exact marker.
     out.retain_mut(|f| {
+        if f.rule.id == "vopreki_NN" {
+            // A zero-width SENT_START can share the first word's offset.
+            let at = tokens.partition_point(|t| t.end <= f.span.start);
+            return !(tokens.get(at).is_some_and(|t| t.start == f.span.start)
+                && ru::thanking(&tokens[at..], f.span.end));
+        }
         if f.rule.id != "NO_KAK_POPALO" {
             return true;
         }
@@ -522,12 +569,34 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
         } else {
             sentence
         };
-        postposed(ts, lex, out);
+        postposed(text, ts, lex, out);
         infinitive::check(ts, lex, out);
         let clause = match ts {
             [dash, rest @ ..] if matches!(dash.raw, "—" | "–" | "«") => rest,
             _ => ts,
         };
+        if let [first, second, tail @ ..] = clause {
+            if let Some(form) = ru::initial_dative(first, second, tail, lex) {
+                out.push(Finding::new(
+                    first.start..second.end,
+                    "vopreki_NN",
+                    "STYLE",
+                    "Стиль",
+                    "После предлога «благодаря» нужен дательный падеж.",
+                    vec![format!("{}{form}", &text[first.start..second.start])],
+                ));
+            }
+            if let Some(form) = ru::nominal_reflexive(first, second, tail, lex) {
+                emit(
+                    out,
+                    second,
+                    "LR_FALLBACK_RU_REFLEXIVE",
+                    true,
+                    "Здесь нужна форма третьего лица, без мягкого знака.",
+                    form,
+                );
+            }
+        }
         if let [name, verb, tail @ ..] = clause {
             if let Some(form) = ru::named_past(name, verb, tail, lex) {
                 out.push(Finding::new(

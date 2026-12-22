@@ -3,6 +3,36 @@
 use crate::{Lexicon, Reading, Speller, Token};
 use std::collections::BTreeSet;
 
+// In two-part names with a fixed first element only the noun declines.
+// Require the *whole* dual-capital nominative in the spelling dictionary:
+// an arbitrary prefix and a valid place name do not license a compound.
+pub(crate) fn proper_compound(lex: &Lexicon, speller: &Speller, raw: &str) -> Option<String> {
+    use crate::morphology::title;
+    let separator = raw.chars().find(|c| matches!(c, '-' | '‐' | '‑'))?;
+    let (first, last) = raw.split_once(separator)?;
+    if !last.chars().all(char::is_alphabetic) {
+        return None;
+    }
+    let (prefix, noun) = (first.to_lowercase(), last.to_lowercase());
+    let (left, right) = (title(&prefix), title(&noun));
+    let shouting = raw == raw.to_uppercase();
+    if !shouting && (first != prefix && first != left || last != noun && last != right)
+        || !lex.analyze(&prefix).iter().any(|r| r.pos == "ADJ:Posit")
+        || !lex.analyze(&noun).iter().any(|r| {
+            r.pos.starts_with("NN:Inanim:")
+                && r.pos.contains(":Sin:")
+                && speller.accepts(&format!("{left}-{}", title(&r.lemma)))
+        })
+    {
+        return None;
+    }
+    Some(if shouting {
+        raw.to_owned()
+    } else {
+        format!("{left}{separator}{right}")
+    })
+}
+
 fn colour(lemma: &str) -> bool {
     matches!(
         lemma,

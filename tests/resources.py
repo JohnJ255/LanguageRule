@@ -33,7 +33,7 @@ def varied_paragraph(code, limit=9000):
     return paragraph
 
 
-def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=False):
+def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=False, window=0):
     args = ["--morphology-only"] if morphology else []
     languages = codes.split(",")
     samples = {code: varied_paragraph(code) for code in languages} if varied else {}
@@ -67,7 +67,11 @@ def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=
             if body is None:
                 assert expected in result["forms"]
             else:
-                assert any(m["rule"]["id"].startswith("MORFOLOGIK") for m in result["matches"])
+                typo = "ашибка" if code == "ru" else "speling"
+                offset = len(text[:text.rindex(typo)].encode("utf-16-le")) // 2
+                assert any(m["rule"]["id"].startswith("MORFOLOGIK")
+                           and m["offset"] == offset and m["length"] == len(typo)
+                           for m in result["matches"])
             return (time.monotonic() - before) * 1000
 
         while True:
@@ -90,10 +94,20 @@ def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=
             with build_opener(ProxyHandler({})).open(urls[0] + "/v2/languages", timeout=10) as response:
                 assert sorted(item["code"] for item in json.load(response)) == sorted(languages)
         times = []
-        deadline = time.monotonic() + seconds
+        traffic = time.monotonic()
+        deadline = traffic + seconds
+        checkpoint, last = traffic + window, 0
         with ThreadPoolExecutor(2) as pool:
             while len(times) < 8 or time.monotonic() < deadline:
                 times.extend(pool.map(query, range(len(times), len(times)+2)))
+                if window and time.monotonic() >= checkpoint:
+                    block = sorted(times[last:])
+                    current = int(docker("exec", cid, "cat", "/sys/fs/cgroup/memory.current"))
+                    print(f"t={time.monotonic()-traffic:.1f}s", f"n={len(block)}",
+                          f"mixed_p95={block[math.ceil(.95*len(block))-1]:.2f}ms",
+                          f"current={current/2**20:.2f}MiB", flush=True)
+                    last = len(times)
+                    checkpoint += window
         if not morphology:
             for action, name in ((0, "forms"), (1, "varied" if varied else "repeated"), (2, "short")):
                 group = sorted(ms for n, ms in enumerate(times)
@@ -127,10 +141,13 @@ if __name__ == "__main__":
     parser.add_argument("--image", default="proof-local:6.8", help="trusted local build only")
     parser.add_argument("--seconds", type=int, default=15)
     parser.add_argument("--memory", type=int, default=256)
+    parser.add_argument("--window", type=int, default=0, help="report current memory and mixed p95 every N seconds")
     parser.add_argument("--codes", choices=["ru", "en", "ru,en"], default="ru,en")
     parser.add_argument("--morphology-only", action="store_true")
     parser.add_argument("--varied", action="store_true", help="use distinct synthetic sentences for long requests")
     opts = parser.parse_args()
+    if opts.seconds <= 0 or opts.window < 0:
+        parser.error("expected positive duration and nonnegative window")
     if opts.varied and opts.morphology_only:
         parser.error("--varied requires full checking")
-    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image, opts.varied)
+    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image, opts.varied, opts.window)

@@ -81,6 +81,21 @@ fn combine(lang: Language, primary: &mut Finding, other: &mut Finding) {
     if primary.replacements.is_empty() || other.replacements.is_empty() {
         return;
     }
+    // Better chunk boundaries can make the generic cardinal rule fire
+    // alongside the more constrained pack rule. Preserve the pack ID
+    // only for identical ordered repairs, never hide a different choice.
+    if lang == Language::English
+        && primary.rule.id == "CD_NN"
+        && other.rule.id == "LR_EN_COUNT_NOUN"
+        && primary
+            .replacements
+            .iter()
+            .map(|r| &r.value)
+            .eq(other.replacements.iter().map(|r| &r.value))
+    {
+        std::mem::swap(primary, other);
+        return;
+    }
     let ids = (primary.rule.id.as_str(), other.rule.id.as_str());
     let same_first = primary.replacements[0].value == other.replacements[0].value;
     let compatible = same_first && ids.0 == ids.1 && primary.message == other.message
@@ -137,6 +152,9 @@ pub(super) fn resolve(
             // auxiliary and an inflected verb. Preserve those choices
             // before a generic conjugation of the misspelled auxiliary.
             lang == Language::English && f.rule.id != "DOSE_DOES",
+            // At the same span, prefer the question-specific diagnosis
+            // over a generic duplicate auxiliary (also used in statements).
+            lang == Language::English && f.rule.id == "DO_XX_MD_VB",
             lang == Language::Russian && f.rule.id.starts_with("Unify_"),
             !f.replacements.iter().any(|r| r.value.contains(", ")),
         )
@@ -169,10 +187,20 @@ pub(super) fn resolve(
             .map(|r| edit(text, f, &r.value))
             .collect();
         edits.sort_unstable();
-        let first = *repairs.entry(edits).or_insert(i);
-        if first != i {
-            ranks[first] = ranks[first].min(ranks[i]);
-            ranks[i] = None;
+        let winner = repairs.entry(edits).or_insert(i);
+        if *winner != i {
+            let mut loser = i;
+            // A standalone pronoun after a quantifier is not a singular
+            // noun needing an inflection. Keep the pronoun's own marker
+            // only if both rules propose exactly the same edits.
+            if lang == Language::English
+                && candidates[*winner].rule.id == "MANY_NN"
+                && f.rule.id == "SEVERAL_OTHER"
+            {
+                std::mem::swap(winner, &mut loser);
+            }
+            ranks[*winner] = ranks[*winner].min(ranks[loser]);
+            ranks[loser] = None;
         }
     }
     drop(repairs);

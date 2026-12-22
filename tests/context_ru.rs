@@ -9,6 +9,19 @@ fn russian_governors_resolve_case_and_homographs_without_changing_the_dictionary
     let packs = Packs::load(root, &root.join("languages"), Some("ru"), false).unwrap();
     let ru = &packs.by_code("ru").unwrap().lexicon;
     for (text, word, prefix, suffix) in [
+        (
+            "Чугунная печь остыла за сутки.",
+            "печь",
+            "NN:Inanim:",
+            ":Nom",
+        ),
+        (
+            "Чугунная печь остыла за сутки.",
+            "остыла",
+            "VB:Past:INTR:",
+            ":Fem",
+        ),
+        ("Тёплая печь остыла за час.", "час", "NN:Inanim:", ":V"),
         ("Коробка лежала в шкафу.", "Коробка", "NN:Inanim:", ":Nom"),
         ("Коробка лежала в шкафу.", "лежала", "VB:Past:INTR:", ":Fem"),
         ("Подруга стояла у окна.", "стояла", "VB:Past:INTR:", ":Fem"),

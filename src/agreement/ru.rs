@@ -246,7 +246,19 @@ pub(super) fn counted_people(verb: &Token, tail: &[Token], lex: &Lexicon) -> Opt
             .iter()
             .filter(|r| r.pos.starts_with("VB:"))
             .all(|r| {
-                r.pos.starts_with("VB:Past:INTR:")
+                // A few activities are tagged transitive even when used
+                // absolutely. With animate 2–4, a direct object would
+                // need двух/трёх/четырёх; five and up are ambiguous.
+                (r.pos.starts_with("VB:Past:INTR:")
+                    || r.pos.starts_with("VB:Past:TRANS:")
+                        && matches!(
+                            r.lemma.as_str(),
+                            "ждать" | "ожидать" | "играть" | "петь" | "танцевать"
+                        )
+                        && matches!(
+                            number.lower.as_str(),
+                            "два" | "две" | "оба" | "обе" | "три" | "четыре"
+                        ))
                     && (r.pos.ends_with(":Masc") || r.pos.ends_with(":Fem"))
             })
     {
@@ -790,6 +802,111 @@ pub(super) fn certainty(left: &[Token], word: &Token, right: &[Token]) -> Option
 
 fn finite(t: &Token) -> bool {
     t.has("VB:Past:") || t.has("VB:Real:") || t.has("VB:Fut:")
+}
+
+// Distinguish the gerund "благодаря кого за что" from the preposition.
+// This exception may release only the two-word marker ending at 'end'.
+pub(super) fn thanking(ts: &[Token], end: usize) -> bool {
+    matches!(ts, [word, person, prep, reason, comma, ..]
+        if word.lower == "благодаря" && word.has("DPT:")
+            && person.end == end
+            && person.readings.iter().any(|r| r.pos.starts_with("NN:Anim:") && r.pos.ends_with(":V"))
+            && prep.lower == "за"
+            && reason.readings.iter().any(|r| r.pos.starts_with("NN:") && r.pos.ends_with(":V"))
+            && comma.raw == ",")
+}
+
+// Initial causal adjunct directly followed by a personal clause. Do not
+// suggest a dative if an animate direct object or a gerund clause is possible.
+pub(super) fn initial_dative(
+    prep: &Token,
+    head: &Token,
+    tail: &[Token],
+    lex: &Lexicon,
+) -> Option<String> {
+    if prep.lower != "благодаря"
+        || !prep.has("PREP")
+        || head.raw != head.lower
+        || head.readings.iter().any(|r| {
+            !r.pos.starts_with("NN:Inanim:")
+                || !r.pos.ends_with(":Sin:Nom") && !r.pos.ends_with(":Sin:V")
+        })
+    {
+        return None;
+    }
+    let personal = |t: &Token| {
+        t.readings
+            .iter()
+            .any(|r| r.pos.starts_with("PNN:") && r.pos.contains(":Nom:"))
+    };
+    if !matches!(tail,[subj,verb,..] if personal(subj) && finite(verb))
+        && !matches!(tail,[dep,subj,verb,..] if genitive_dependent(std::slice::from_ref(dep)) && personal(subj) && finite(verb))
+    {
+        return None;
+    }
+    unique(
+        head.readings
+            .iter()
+            .filter_map(|r| {
+                let (base, _) = r.pos.rsplit_once(':')?;
+                Some((&r.lemma, format!("{base}:D")))
+            })
+            .flat_map(|(lemma, tag)| lex.generate(lemma, |p| p == tag)),
+    )
+}
+
+// A dative experiencer + isolated reflexive + a complete, agreeing
+// nominal subject licenses a finite third person, not an infinitive.
+pub(super) fn nominal_reflexive(
+    receiver: &Token,
+    word: &Token,
+    tail: &[Token],
+    lex: &Lexicon,
+) -> Option<String> {
+    if !word.has("VB:INF:INTR:")
+        || !receiver
+            .readings
+            .iter()
+            .any(|r| r.pos.starts_with("PNN:") && r.pos.contains(":D:"))
+    {
+        return None;
+    }
+    let end = tail
+        .iter()
+        .rposition(|t| !matches!(t.raw, "." | "?" | "!" | "…" | "»" | "”"))?;
+    let (head, modifiers) = tail[..=end].split_last()?;
+    if modifiers.len() > 2 || head.has("VB:") || head.raw != head.lower {
+        return None;
+    }
+    let target = unique(
+        head.readings
+            .iter()
+            .filter_map(super::nominative)
+            .map(str::to_owned),
+    )?;
+    if !modifiers.iter().all(|a| {
+        super::exact(a, &format!("ADJ:MPR:{target}:Nom"))
+            || super::exact(a, &format!("ADJ:Posit:{target}:Nom"))
+    }) {
+        return None;
+    }
+    let suffix = if target == "PL" { ":PL:P3" } else { ":Sin:P3" };
+    unique(
+        word.readings
+            .iter()
+            .filter(|r| {
+                r.pos.starts_with("VB:INF:INTR:")
+                    && matches!(
+                        r.lemma.as_str(),
+                        "нравиться" | "понравиться" | "сниться" | "присниться"
+                    )
+            })
+            .flat_map(|r| {
+                lex.generate(&r.lemma, |p| {
+                    (p.starts_with("VB:Real:") || p.starts_with("VB:Fut:")) && p.ends_with(suffix)
+                })
+            }),
+    )
 }
 
 fn purpose(left: &[Token], right: &[Token]) -> bool {

@@ -67,6 +67,144 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
     for (id, text, span, replacement) in [
         (
             "LR_FALLBACK_EN_CONTROL",
+            "We planned head back after two hours.",
+            "head",
+            "to head",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
+            "He plans turn around in a few minutes.",
+            "turn",
+            "to turn",
+        ),
+        (
+            "LR_FALLBACK_EN_PARTITIVE",
+            "One of my oldest friends were waiting.",
+            "were",
+            "was",
+        ),
+        (
+            "LR_FALLBACK_EN_PARTITIVE",
+            "Each of them are here.",
+            "are",
+            "is",
+        ),
+        (
+            "LR_FALLBACK_EN_PARTITIVE",
+            "One of our cats have escaped.",
+            "have",
+            "has",
+        ),
+        (
+            "DO_VBZ_AMBIGUOUS_VERB",
+            "Did anybody saw the explosion?",
+            "saw",
+            "see",
+        ),
+        (
+            "DO_VBZ_AMBIGUOUS_VERB",
+            "Did somebody saw the moon?",
+            "saw",
+            "see",
+        ),
+        (
+            "DO_VBZ_AMBIGUOUS_VERB",
+            "Did no one saw the rainbow?",
+            "saw",
+            "see",
+        ),
+        (
+            "LR_EN_OBJECT_POSSESSIVE",
+            "The horse lowered it's head and drank.",
+            "it's",
+            "its",
+        ),
+        (
+            "LR_EN_OBJECT_POSSESSIVE",
+            "The dog turned it's head and barked.",
+            "it's",
+            "its",
+        ),
+        (
+            "IT_IS",
+            "The bird lifted it’s wing and cried.",
+            "it’s",
+            "its",
+        ),
+        (
+            "MORFOLOGIK_RULE_EN_US",
+            "The film was alot longer.",
+            "alot",
+            "a lot",
+        ),
+        (
+            "MORFOLOGIK_RULE_EN_US",
+            "They need alot of fruit.",
+            "alot",
+            "a lot",
+        ),
+        (
+            "MORFOLOGIK_RULE_EN_US",
+            "The bus was abit slower.",
+            "abit",
+            "a bit",
+        ),
+        (
+            "LR_EN_INTEREST_TOPIC",
+            "My sister is very interested on biology.",
+            "on",
+            "in",
+        ),
+        (
+            "LR_EN_INTEREST_TOPIC",
+            "He became interested on ancient history.",
+            "on",
+            "in",
+        ),
+        (
+            "LR_EN_NEGATIVE_INFINITIVE",
+            "I told them not open the door.",
+            "not open",
+            "not to open",
+        ),
+        (
+            "LR_EN_NEGATIVE_INFINITIVE",
+            "She warned me not drink the water.",
+            "not drink",
+            "not to drink",
+        ),
+        (
+            "LR_EN_INDIRECT_LOCATION",
+            "Can you show us were the nearest exit is?",
+            "were",
+            "where",
+        ),
+        (
+            "LR_EN_INDIRECT_LOCATION",
+            "Do you know were the station is?",
+            "were",
+            "where",
+        ),
+        (
+            "LR_FALLBACK_EN_PRESENT_NUMBER",
+            "The old dog disappear at night.",
+            "disappear",
+            "disappears",
+        ),
+        (
+            "LR_FALLBACK_EN_PRESENT_NUMBER",
+            "My train depart at dawn.",
+            "depart",
+            "departs",
+        ),
+        (
+            "LR_FALLBACK_EN_PRESENT_NUMBER",
+            "Their visitor explain the rules.",
+            "explain",
+            "explains",
+        ),
+        (
+            "LR_FALLBACK_EN_CONTROL",
             "They agreed stay behind until dark.",
             "stay",
             "to stay",
@@ -501,6 +639,80 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
         let fixed = format!("{before}{replacement}{after}");
         assert!(check(&fixed).iter().all(|m| m.rule.id != id), "{fixed}");
     }
+    // The editing cache is keyed by spelling, not context. A modal licenses
+    // a verb in one occurrence without dictating the answer for the next.
+    for (text, suggestions) in [
+        (
+            "They will alot more food, but the boxes are alot smaller.",
+            ["allot", "a lot"],
+        ),
+        (
+            "The boxes are alot smaller, but they will alot more food.",
+            ["a lot", "allot"],
+        ),
+    ] {
+        let hits = check(text);
+        let first: Vec<_> = hits
+            .iter()
+            .filter(|m| m.rule.id == "MORFOLOGIK_RULE_EN_US")
+            .map(|m| m.replacements[0].value.as_str())
+            .collect();
+        assert_eq!(first, suggestions, "{text}: {hits:?}");
+    }
+    let personal = HashSet::from([String::from("alot")]);
+    assert!(en
+        .check("That story is alot shorter.", &HashSet::new(), &personal)
+        .unwrap()
+        .iter()
+        .all(|m| m.rule.id != "MORFOLOGIK_RULE_EN_US"));
+    assert!(check("We saw Alot of Mexico.")
+        .iter()
+        .flat_map(|m| &m.replacements)
+        .all(|r| !r.value.eq_ignore_ascii_case("a lot")));
+    for text in [
+        "I plan travel in October.",
+        "His planned turn back after an hour was a mistake.",
+        "They planned a move on Friday.",
+        "One of the students who were there was ill.",
+        "If one of the keys were missing, would you notice?",
+        "One of us and two of them were there.",
+        "He thinks it's time to go.",
+        "I know it's her paw.",
+        "The fox raised its tail.",
+        "I asked him not one question.",
+        "She told us not only the date but also the time.",
+        "The teacher let me open the book.",
+        "She wanted me not to open it.",
+        "She was interested on Monday.",
+        "We were interested on hearing the news.",
+        "He was interested on behalf of the town.",
+        "Why were the old maps gone?",
+        "I asked her, were the doors locked?",
+        "We asked when the shops were open.",
+        "They proposed that the train arrive on time.",
+        "The red car and the blue car arrive together.",
+        "The police arrive at dawn.",
+        "The sheep arrive at noon.",
+        "The family arrive tomorrow.",
+        "The crew arrive on time.",
+        "The train schedule changed yesterday.",
+        "My visitors explain the rules.",
+    ] {
+        let hits = check(text);
+        assert!(
+            hits.iter().all(|m| !matches!(
+                m.rule.id.as_str(),
+                "LR_FALLBACK_EN_CONTROL"
+                    | "LR_FALLBACK_EN_PARTITIVE"
+                    | "LR_EN_OBJECT_POSSESSIVE"
+                    | "LR_EN_NEGATIVE_INFINITIVE"
+                    | "LR_EN_INTEREST_TOPIC"
+                    | "LR_EN_INDIRECT_LOCATION"
+                    | "LR_FALLBACK_EN_PRESENT_NUMBER"
+            )),
+            "{text}: {hits:?}"
+        );
+    }
     for text in [
         "Have the police arrested him?",
         "Have the police called you?",
@@ -545,6 +757,8 @@ fn agreement_depends_on_the_head_and_the_kind_of_complement() {
 
     for text in [
         "Did they saw the board?",
+        "Did somebody saw a wooden board?",
+        "Did anyone saw the log in half?",
         "Did you saw the wood?",
         "“Did you saw a few logs?” he asked.",
         "Did you saw the light wood?",

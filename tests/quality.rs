@@ -309,6 +309,40 @@ fn local_agreement_and_overlap_preserve_valid_alternatives() {
     let packs = languagerule::Packs::load(path, &path.join("languages"), None, false).unwrap();
     let en = packs.by_code("en").unwrap().checker.as_ref().unwrap();
     let ru = packs.by_code("ru").unwrap().checker.as_ref().unwrap();
+    for (text, span, first) in [
+        ("We no will return.", "no will", "will not"),
+        ("She no can wait.", "no can", "cannot"),
+        ("They no like coffee.", "They no", "They don't"),
+    ] {
+        verify(en, "PRP_NO_VB", text, span, first);
+        let hits = en.check(text, &HashSet::new(), &HashSet::new()).unwrap();
+        let hit = hits.iter().find(|m| m.rule.id == "PRP_NO_VB").unwrap();
+        assert_eq!(hit.replacements[0].value, first);
+    }
+    for (text, span, first) in [
+        (
+            "Does somebody can help?",
+            "Does somebody can",
+            "Can somebody",
+        ),
+        ("Does he can swim?", "Does he can", "Can he"),
+    ] {
+        verify(en, "DOES_XX_CAN", text, span, first);
+    }
+    verify(
+        en,
+        "SEVERAL_OTHER",
+        "She met the pilot and several other.",
+        "other",
+        "others",
+    );
+    verify(
+        en,
+        "MANY_NN",
+        "We read several book.",
+        "several book",
+        "several books",
+    );
     verify(
         ru,
         "LR_RU_NEGATED_LOOK",
@@ -423,6 +457,16 @@ fn local_agreement_and_overlap_preserve_valid_alternatives() {
         "book",
         "books",
     );
+    let count = "They found four ticket in the car.";
+    verify(en, "LR_EN_COUNT_NOUN", count, "ticket", "tickets");
+    for (disabled, visible) in [("LR_EN_COUNT_NOUN", "CD_NN"), ("CD_NN", "LR_EN_COUNT_NOUN")] {
+        let hits = en
+            .check(count, &HashSet::from([disabled]), &HashSet::new())
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rule.id, visible);
+        assert_eq!(hits[0].replacements[0].value, "tickets");
+    }
     verify(
         en,
         "EN_MULTITOKEN_SPELLING_TWO",

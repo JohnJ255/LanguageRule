@@ -622,6 +622,22 @@ impl Checker {
                     }
                 }
             }
+            if ru && !t.ignore_spelling && w.contains('-') {
+                if let Some(name) =
+                    crate::compounds::proper_compound(&self.lexicon, &self.speller, t.raw)
+                {
+                    if name != t.raw {
+                        emit(
+                            span,
+                            "MORFOLOGIK_RULE_RU_RU",
+                            "TYPOS",
+                            m("spelling"),
+                            vec![name],
+                        );
+                    }
+                    continue;
+                }
+            }
             if t.ignore_spelling
                 || self.speller.accepts(&w)
                 || (ru
@@ -641,7 +657,7 @@ impl Checker {
             if cache.len() >= 256 && !cache.contains_key(t.raw) {
                 return Err("distinct misspelling limit");
             }
-            let replacements = cache
+            let mut replacements = cache
                 .entry(t.raw)
                 .or_insert_with(|| {
                     if ru && w.contains('-') {
@@ -681,6 +697,11 @@ impl Checker {
                     words
                 })
                 .clone();
+            if let Some(split) = self.speller.article_split(t, prev, next) {
+                replacements.retain(|s| s != &split);
+                replacements.insert(0, split);
+                replacements.truncate(20);
+            }
             emit(
                 span,
                 if ru {

@@ -77,9 +77,11 @@ fn complement(lemma: &str, verb: &Token, object: &Token, tail: &[Token]) -> bool
         if takes_companion && object.has("IN") {
             return companion(tail);
         }
-        if directional(verb, object, tail) {
-            return true;
-        }
+    }
+    // "plan travel" may name an activity, but "plan [turn back]"
+    // contains a separate, licensed particle and a closed complement.
+    if (controlled || lemma == "plan") && directional(verb, object, tail) {
+        return true;
     }
     // A preposition alone is not evidence: "plan work on ...", "plan
     // travel to ..." and "offer help to ..." can have nominal objects.
@@ -229,9 +231,20 @@ fn past_question(ts: &[Token], out: &mut Vec<Finding>) {
     let [did, subject, rest @ ..] = question else {
         return;
     };
-    if did.lower != "did" || !subject.has("PRP_S") {
+    if did.lower != "did" {
         return;
     }
+    // Indefinite subjects are PRP or mass nouns in the English dictionary,
+    // not the person/number-tagged PRP_S series.
+    let indefinite = matches!(
+        subject.lower.as_str(),
+        "anyone" | "anybody" | "someone" | "somebody" | "everyone" | "everybody" | "nobody"
+    ) && (subject.has("PRP") || subject.has("NN"));
+    let rest = match rest {
+        [one, tail @ ..] if subject.lower == "no" && one.lower == "one" => tail,
+        _ if indefinite || subject.has("PRP_S") => rest,
+        _ => return,
+    };
     let predicate = match rest {
         [adv, rest @ ..]
             if adv.has("RB")
@@ -285,7 +298,11 @@ fn past_question(ts: &[Token], out: &mut Vec<Finding>) {
         if f.replacements.is_empty() {
             f.replacements.push(Replacement { value: base });
         }
-    } else if question.len() != ts.len() || predicate.len() != rest.len() {
+    } else if question.len() != ts.len()
+        || predicate.len() != rest.len()
+        || indefinite
+        || subject.lower == "no"
+    {
         emit(
             out,
             verb,

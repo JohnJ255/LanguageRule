@@ -182,7 +182,7 @@ python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-ale
 python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
 python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
-python3 -B tests/prose.py --corpus sieve --max-alerts 1 --min-fixes 31 --min-first 31 --details
+python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
@@ -190,13 +190,14 @@ Each pair is tested twice: with the annotated error and with the corrected
 sentence. A successful suggestion has to restore the entire target sentence.
 Diagnostics on the corrected version count separately. The sentences are
 synthetic regression and transfer tests, not a measure of accuracy on
-arbitrary prose. The eleven regression sets yielded 592 full repairs out of
-592, with five diagnostics on the corrected texts. On the new `sieve`
-sample the checker restored 64 of 80 sentences, 63 with the first suggestion,
-with one diagnostic on the corrected texts. The default packs use 14 original
-Russian and 11 English context rules. The separate audit of external XML does not install
+arbitrary prose. The first eleven regression sets yielded 592 full repairs out of
+592, with five diagnostics on the corrected texts. On `sieve`, now also a
+regression set, the checker restored 80 of 80 sentences, 79 with the first suggestion,
+with no diagnostics on the corrected texts. The default packs use 15 original
+Russian and 12 English context rules. The separate audit of external XML does not install
 those rules. See the [context rule format](languages/Readme_EN.md),
-[current results](docs/sieve.md) and [methodology](docs/quality-method.md) (Russian), and
+[external spelling and text restoration results](docs/external.md) and
+[methodology](docs/quality-method.md) (Russian), and
 [benchmarks](BENCHMARKS.md) for historical measurements.
 
 You can compare two already running local servers on synthetic pairs:

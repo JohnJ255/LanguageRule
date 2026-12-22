@@ -22,7 +22,7 @@ Rust version of LanguageTool
   Результат всегда содержит `parity: false`. Не применяйте исправления автоматически.
 
 [Контракт HTTP](docs/http.md) · [Пакеты](languages/README.md) ·
-[Разработка и тесты](CONTRIBUTING.md) · [Качество и ресурсы](docs/sieve.md) · [Покрытие](docs/coverage.md) ·
+[Разработка и тесты](CONTRIBUTING.md) · [Качество и ресурсы](docs/external.md) · [Покрытие](docs/coverage.md) ·
 [Происхождение и ограничения](PROVENANCE.md) · [Проверка исходников](docs/release.md)
 
 ## Встроить в программу без сервера
@@ -151,11 +151,11 @@ python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-ale
 python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
 python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
-python3 -B tests/prose.py --corpus sieve --max-alerts 1 --min-fixes 31 --min-first 31 --details
+python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
-Первые одиннадцать наборов пар проверяются как регрессии. Для `holdout` учитывается
+Все двенадцать наборов пар проверяются как регрессии. Для `holdout` учитывается
 рекомендация `cafe` → `café`, для `preview` — замечание о запятой после
 вводного оборота в английском. В `acceptance` исправлены 32 ошибки из 32,
 на контрольных фразах осталась одна рекомендация о запятой.
@@ -163,11 +163,11 @@ docker run --rm --network=none proof-local:6.8 --coverage
 два прежних замечания. На `frontier` исправлены 60 из 60 фраз,
 59 первым вариантом. В `bridge` — 64 из 64, из них 63 первым вариантом.
 В `crossing` — 64 из 64, из них 63 первым вариантом. На исправленных фразах
-обоих наборов замечаний нет. На новой выборке `sieve` исправлены 64 из 80,
-63 первым вариантом, на чистых текстах одно замечание. Это не оценка
-точности на произвольных текстах. В обычном профиле действуют 14 собственных
-контекстных правил RU и 11 EN. Проверка внешних XML выполняется отдельно.
-См. [результаты и ограничения](docs/sieve.md),
+обоих наборов замечаний нет. В `sieve` исправлены 80 из 80,
+79 первым вариантом, на контрольных текстах замечаний нет. Это не оценка
+точности на произвольных текстах. В обычном профиле действуют 15 собственных
+контекстных правил RU и 12 EN. Проверка внешних XML выполняется отдельно.
+См. [внешние тесты орфографии и восстановления фраз](docs/external.md),
 [методику независимой оценки](docs/quality-method.md)
 и [первое сравнение с LanguageTool](docs/parity.md).
 

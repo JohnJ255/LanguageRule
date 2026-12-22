@@ -2,6 +2,78 @@ use languagerule::{tokenize, Language, Lexicon, Packs};
 use std::{env, path::Path};
 
 #[test]
+fn english_quantifiers_and_complements_respect_closed_groups_and_boundaries() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in ["They all worked quietly.", "Clara all ready has finished."] {
+        let tokens = tokenize(&lex, text);
+        for t in &tokens[..2] {
+            assert!(
+                t.chunks.iter().any(|c| c.starts_with("E-NP")),
+                "{text}: {tokens:?}"
+            );
+        }
+    }
+    for (text, head) in [
+        ("All fresh apples fell.", 2),
+        ("The three major coastal towns grew.", 4),
+        ("The 7 narrow bridges collapsed.", 3),
+    ] {
+        let tokens = tokenize(&lex, text);
+        assert!(
+            tokens[0].chunks.contains(&"B-NP-plural"),
+            "{text}: {tokens:?}"
+        );
+        assert!(
+            tokens[head].chunks.contains(&"E-NP-plural"),
+            "{text}: {tokens:?}"
+        );
+        assert!(tokens[1..head]
+            .iter()
+            .all(|t| !t.chunks.iter().any(|c| c.starts_with("E-NP"))));
+    }
+    let tokens = tokenize(&lex, "The two.\n\nOther towns grew.");
+    assert!(!tokens[0].chunks.contains(&"B-NP-plural"));
+    for (text, pos) in [("We kept it clean.", "JJ"), ("We sent you books.", "NNS")] {
+        let tokens = tokenize(&lex, text);
+        assert!(
+            tokens[3].readings.iter().any(|r| r.pos == pos),
+            "{text}: {tokens:?}"
+        );
+    }
+    let tokens = tokenize(&lex, "She knows it works.");
+    assert!(tokens[3].readings.iter().all(|r| r.pos == "VBZ"));
+    let tokens = tokenize(&lex, "They didn't call us.");
+    assert!(tokens[3].chunks.contains(&"B-VP"), "{tokens:?}");
+    let tokens = tokenize(&lex, "Each wheel turns slowly.");
+    assert!(tokens[2].chunks.contains(&"B-VP"), "{tokens:?}");
+    for preposition in ["for", "with"] {
+        let text = format!("We paid {preposition} each delivery boxes.");
+        let tokens = tokenize(&lex, &text);
+        let head = &tokens[5];
+        assert!(head.readings.iter().any(|r| r.pos == "VBZ"));
+        assert!(head.readings.iter().any(|r| r.pos == "NNS"));
+        assert!(!head.chunks.contains(&"B-VP"), "{tokens:?}");
+    }
+    let tokens = tokenize(&lex, "The wheel turns.");
+    assert!(tokens[2].readings.iter().any(|r| r.pos == "VBZ"));
+    let tokens = tokenize(&lex, "Her painting in June.");
+    assert!(tokens[1].chunks.contains(&"E-NP-singular"), "{tokens:?}");
+    for (text, count) in [
+        ("See Fig. 6 for the route.", 1),
+        ("We bought a 12 oz. bottle.", 1),
+        ("He drew a fig. I watched.", 2),
+        ("See Fig.\n\n6 is missing.", 2),
+    ] {
+        assert_eq!(
+            tokenize(&lex, text).iter().filter(|t| t.last).count(),
+            count,
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn english_compounds_and_predicates_keep_their_boundaries_without_pack_rules() {
     let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();

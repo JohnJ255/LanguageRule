@@ -32,12 +32,24 @@
       <marker>
         <and>
           <token regexp="yes" case_sensitive="yes" postag="NN:Inanim:Fem:Sin:Nom">[а-яё]+</token>
-          <token postag="VB:Past:.*:Fem" postag_regexp="yes"/>
+          <token postag="VB:Past:.*:Fem|VB:INF:.*" postag_regexp="yes"/>
         </and>
       </marker>
       <token postag="VB:(Past|Real|Fut):INTR:.*" postag_regexp="yes"/>
     </pattern>
     <disambig action="filter" postag="NN:(Anim|Inanim):Fem:Sin:Nom"/>
+  </rule>
+  <!-- After за, an elapsed-time interval is an accusative, not a
+       competing nominative subject of the preceding predicate. -->
+  <rule id="LR_RU_ELAPSED_TIME">
+    <pattern>
+      <token postag="VB:Past:INTR:.*" postag_regexp="yes"/>
+      <token postag="PREP">за</token>
+      <marker>
+        <token postag="NN:Inanim:.*:V" postag_regexp="yes" inflected="yes" regexp="yes">ночь|час|утро|вечер|день|сутки|неделя|месяц|год|век|лето|зима|осень|весна|минута|секунда</token>
+      </marker>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:.*:V"/>
   </rule>
   <!-- A short adjective can coincide with an intransitive past verb.
        Require both a nominal subject and a licensed place complement.
@@ -59,6 +71,7 @@
         <token postag="NN:.*:(P|2P)" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">в|во|на</exception></token>
         <token postag="NN:.*:R" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">у|около|возле</exception></token>
         <token postag="NN:.*:T" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">перед|за|над|под</exception></token>
+        <token postag="NN:Inanim:.*:V" postag_regexp="yes"><exception scope="previous" negate="yes">за</exception></token>
       </or>
     </pattern>
     <disambig action="filter" postag="VB:Past:INTR:.*"/>

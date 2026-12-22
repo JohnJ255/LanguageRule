@@ -1,0 +1,64 @@
+<rules>
+  <category id="GRAMMAR" name="Grammar">
+    <!-- The negative belongs to an infinitive controlled by the object.
+         Bare infinitives after let/make and direct instructions are different. -->
+    <rule id="LR_EN_NEGATIVE_INFINITIVE">
+      <pattern>
+        <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">ask|tell|order|instruct|advise|warn|urge|beg|remind|persuade|encourage|request</token>
+        <token postag="PRP_O.*" postag_regexp="yes"/>
+        <marker>
+          <token>not</token>
+          <token postag="VB" spacebefore="yes">
+            <exception postag="IN|MD|RB.*" postag_regexp="yes"/>
+          </token>
+        </marker>
+        <or>
+          <token postag="DT|PRP_O.*|PRP[$].*" postag_regexp="yes"/>
+          <token regexp="yes">[.!?]|at|from|into|with|to|on|in</token>
+        </or>
+      </pattern>
+      <message>For a request or instruction, use the negative infinitive: <suggestion>not to <match no="4"/></suggestion>.</message>
+    </rule>
+    <!-- The clause already has a finite copula after the subject. Do
+         not infer a location from a past tense or a direct question. -->
+    <rule id="LR_EN_INDIRECT_LOCATION">
+      <pattern>
+        <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">ask|tell|show|remind|know|remember|wonder|explain</token>
+        <token postag="PRP_O.*" postag_regexp="yes" min="0"/>
+        <marker><token>were</token></marker>
+        <token postag="DT|PRP[$].*" postag_regexp="yes"/>
+        <token postag="JJ.*|NN" postag_regexp="yes" min="0" max="2"/>
+        <token postag="NN.*" postag_regexp="yes"/>
+        <token regexp="yes">is|are|was|were</token>
+        <token regexp="yes" min="0">located|situated</token>
+        <token regexp="yes">[.?!]</token>
+      </pattern>
+      <message>For an indirect question about a location, use <suggestion>where</suggestion>.</message>
+    </rule>
+    <!-- An academic subject is not a time or circumstance, as in
+         "interested on Monday" or "interested on hearing the news". -->
+    <rule id="LR_EN_INTEREST_TOPIC">
+      <pattern>
+        <token inflected="yes" regexp="yes">be|seem|become|remain</token>
+        <token postag="RB" min="0" max="2"/>
+        <token>interested</token>
+        <marker><token>on</token></marker>
+        <token postag="JJ.*" postag_regexp="yes" min="0" max="2"/>
+        <token regexp="yes" postag="NN.*" postag_regexp="yes">[a-z]+(ology|onomy|ography|ometry|istics)|history|science|literature|music|art|architecture|chemistry|physics|mathematics|math|philosophy|economics|engineering|medicine|poetry|politics|sports|chess|programming</token>
+        <token regexp="yes">[.!?,;]|and|or</token>
+      </pattern>
+      <message>Use <suggestion>in</suggestion> to introduce the subject of someone's interest.</message>
+    </rule>
+    <!-- After a physical action the following body part or component
+         is a direct object, not a complete clause starting with "it is". -->
+    <rule id="LR_EN_OBJECT_POSSESSIVE">
+      <pattern>
+        <token inflected="yes" regexp="yes" postag="VB.*" postag_regexp="yes">raise|lift|drop|lower|wag|shake|turn|tilt|open|close|shut|stretch|spread|fold|bend|twist|move|chase|lick|hurt|break|lose|hide|tuck|flap|scratch</token>
+        <marker><token>it</token><token regexp="yes" spacebefore="no">['’]s</token></marker>
+        <token postag="JJ.*" postag_regexp="yes" min="0" max="2"/>
+        <token inflected="yes" regexp="yes" postag="NN.*" postag_regexp="yes">head|tail|ear|eye|mouth|neck|nose|tongue|beak|wing|fin|paw|claw|leg|arm|foot|hand|horn|jaw|feather|fur|lid|door|cover</token>
+      </pattern>
+      <message>Use the possessive <suggestion>its</suggestion> for something belonging to it.</message>
+    </rule>
+  </category>
+</rules>

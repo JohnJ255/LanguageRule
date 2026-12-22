@@ -52,7 +52,7 @@
     <rule id="LR_RU_NEGATED_TIME">
       <pattern>
         <token regexp="yes">я|мы|он|она|ты|вы|они|никто|ничто|нас|них|вас</token>
-        <marker><token>не</token><token spacebefore="yes">когда</token></marker>
+        <marker><token regexp="yes">не|ни</token><token spacebefore="yes">когда</token></marker>
         <token>не</token>
         <token postag="VB:(Real|Past|Fut):.*" postag_regexp="yes">
           <exception regexp="yes">надо|нужно|хочется|следует|стоит</exception>
