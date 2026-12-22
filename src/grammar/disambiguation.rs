@@ -200,14 +200,18 @@ impl Rules {
 
     fn run(&self, lex: &Lexicon, tokens: &mut [Token], budget: &mut usize) -> Result<()> {
         let mut scratch = Vec::new();
+        // Keep one sentence buffer per pass; never retain text across requests.
+        let mut anchored = Vec::new();
         for sentence in tokens.split_inclusive_mut(|t| t.last) {
             if self.needs_anchor {
-                let mut anchored =
-                    crate::tokens::anchored(sentence.iter_mut().map(std::mem::take).collect());
+                crate::tokens::append_anchored(
+                    &mut anchored,
+                    sentence.iter_mut().map(std::mem::take),
+                );
                 let outcome = self.sentence(lex, &mut anchored, budget, &mut scratch);
                 for (dest, token) in sentence
                     .iter_mut()
-                    .zip(anchored.into_iter().filter(|t| !t.raw.is_empty()))
+                    .zip(anchored.drain(..).filter(|t| !t.raw.is_empty()))
                 {
                     *dest = token;
                 }
@@ -431,6 +435,23 @@ mod tests {
         let mut ts = tokenize(&lex, "a sun");
         assert!(rules.run(&lex, &mut ts, &mut 1).is_err());
         assert_eq!(ts[0].raw, "a");
+
+        let text = "a sun. b sun. a z sun.";
+        let mut ts = tokenize(&lex, text);
+        for t in ts.iter_mut().filter(|t| t.raw == "sun") {
+            t.chunks.push("B-VP");
+        }
+        rules.apply(&lex, &mut ts).unwrap();
+        let counts: Vec<_> = ts
+            .iter()
+            .map(|t| {
+                assert_eq!(t.raw, &text[t.start..t.end]);
+                t
+            })
+            .filter(|t| t.raw == "sun")
+            .map(|t| t.readings.len())
+            .collect();
+        assert_eq!(counts, [1, 2, 1]);
     }
 
     #[test]

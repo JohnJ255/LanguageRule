@@ -1,5 +1,87 @@
-use languagerule::{tokenize, Packs};
+use languagerule::{tokenize, Language, Lexicon, Packs};
 use std::{env, path::Path};
+
+#[test]
+fn english_compounds_and_predicates_keep_their_boundaries_without_pack_rules() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    let text = "🙂 A 9-mile ride took a 1.25-hour slot. A 64-MB card was enough.";
+    let ts = tokenize(&lex, text);
+    for form in ["9-mile", "25-hour", "64-MB"] {
+        let token = ts.iter().find(|t| t.raw == form).unwrap();
+        assert_eq!(&text[token.start..token.end], form);
+        assert!(token.readings.is_empty(), "{token:?}");
+    }
+    assert_eq!(ts.iter().filter(|t| t.last).count(), 2);
+    for (text, separate) in [
+        ("We need a 9-miel route.", "miel"),
+        ("The count is 9 - miles.", "miles"),
+        ("A 6-pages report.", "pages"),
+        ("Size: 8-16-MB.", "MB"),
+        ("Version 2.4.7-GB.", "GB"),
+    ] {
+        assert!(
+            tokenize(&lex, text).iter().any(|t| t.raw == separate),
+            "{text}"
+        );
+    }
+    for (text, owner) in [
+        ("Route 23's last stop.", "23"),
+        ("Unit ZX-8’s door.", "ZX-8"),
+    ] {
+        let tokens = tokenize(&lex, text);
+        let suffix = &tokens[2];
+        assert_eq!(tokens[1].raw, owner);
+        assert_eq!(tokens[1].end, suffix.start);
+        assert_eq!(suffix.lower, "'s");
+        assert!(suffix.readings.iter().any(|r| r.pos == "POS"));
+    }
+    let ts = tokenize(&lex, "The dusk-painted windows rattled.");
+    assert!(ts[0].chunks.contains(&"B-NP-plural"));
+    assert!(ts[1].chunks.contains(&"I-NP-plural"));
+    assert!(ts[1].readings.is_empty());
+    assert!(ts[2].chunks.contains(&"E-NP-plural"));
+    for text in [
+        "The dusk-painted, windows rattled.",
+        "The dusk-painted\n\nwindows rattled.",
+        "The dusk-PAINTED windows rattled.",
+    ] {
+        assert!(
+            !tokenize(&lex, text)[1].chunks.contains(&"I-NP-plural"),
+            "{text}"
+        );
+    }
+
+    for text in ["The birds will sing.", "The kids want to skate."] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[1].chunks.contains(&"E-NP-plural"), "{text}: {ts:?}");
+        assert!(ts[2].chunks.contains(&"B-VP"), "{text}: {ts:?}");
+        for token in &ts[3..ts.len() - 1] {
+            assert!(token.chunks.contains(&"I-VP"), "{text}: {token:?}");
+        }
+    }
+    let ts = tokenize(&lex, "A can of soup stood on a shelf.");
+    assert!(ts[1].chunks.contains(&"E-NP-singular"));
+    for text in [
+        "The guides can show the paintings.",
+        "The clerks will file the letter.",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[2].chunks.contains(&"B-VP"), "{text}: {ts:?}");
+        assert!(
+            ts[3].chunks.contains(&"I-VP") && ts[3].chunks.contains(&"B-VP"),
+            "{text}: {ts:?}"
+        );
+    }
+    let ts = tokenize(&lex, "A sound plan to restore the harbour was ready.");
+    assert!(ts[2].chunks.contains(&"E-NP-singular"));
+    let ts = tokenize(&lex, "Notes in chapter 17 explain the diagram.");
+    assert!(!ts[2].chunks.contains(&"B-VP"));
+    let ts = tokenize(&lex, "We went to Rose's studio.");
+    assert!(ts[2].chunks.contains(&"B-PP"));
+    assert!(ts[3].readings.iter().any(|r| r.pos == "NNP"));
+    assert!(ts[3].readings.iter().all(|r| !r.pos.starts_with("VB")));
+}
 
 #[test]
 fn packs_choose_contextual_readings_and_group_only_agreeing_neighbours() {

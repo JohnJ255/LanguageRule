@@ -181,7 +181,8 @@ python3 -B tests/prose.py --corpus acceptance --min-fixes 16 --min-first 16 --ma
 python3 -B tests/prose.py --corpus field --min-fixes 24 --min-first 23 --max-alerts 2 --details
 python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --require-clean --details
 python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
-python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 27 --min-first 27 --details
+python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
+python3 -B tests/prose.py --corpus sieve --max-alerts 1 --min-fixes 31 --min-first 31 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
@@ -189,26 +190,30 @@ Each pair is tested twice: with the annotated error and with the corrected
 sentence. A successful suggestion has to restore the entire target sentence.
 Diagnostics on the corrected version count separately. The sentences are
 synthetic regression and transfer tests, not a measure of accuracy on
-arbitrary prose. The ten regression sets yielded 528 full repairs out of
-528, with five diagnostics on the corrected texts. On the new `crossing`
-sample the checker restored 57 of 64 sentences, 56 with the first suggestion,
-without diagnostics on the corrected texts. The default packs use 11 original
-context rules per language. The separate audit of external XML does not install
+arbitrary prose. The eleven regression sets yielded 592 full repairs out of
+592, with five diagnostics on the corrected texts. On the new `sieve`
+sample the checker restored 64 of 80 sentences, 63 with the first suggestion,
+with one diagnostic on the corrected texts. The default packs use 14 original
+Russian and 11 English context rules. The separate audit of external XML does not install
 those rules. See the [context rule format](languages/Readme_EN.md),
-[context evaluation](docs/disambiguation.md) and [earlier comparison](docs/parity.md) (Russian), and
+[current results](docs/sieve.md) and [methodology](docs/quality-method.md) (Russian), and
 [benchmarks](BENCHMARKS.md) for historical measurements.
 
 You can compare two already running local servers on synthetic pairs:
 
 ```sh
 python3 -B tests/compare_lt.py --reference-port 8081 --candidate-port 8010 --corpus all
+python3 -B tests/compare_edits.py --reference-port 8081 --candidate-port 8010 --sieve --latency
 ```
 
 This optional diagnostic expects a local LanguageTool 6.8 reference on
 the first port and LanguageRule on the second. It never downloads or starts
 either server. It compares whole-sentence repairs separately from ordered
 rule IDs, UTF-16 ranges, suggestions and messages. The reference server is
-not a dependency of the library, Docker build or CI.
+not a dependency of the library, Docker build or CI. The second command
+counts only correct first choices and penalizes every other warning.
+It reports paired intervals by language and separates familiar constructions
+from the broader sample. Neither is a representative human evaluation.
 
 ## License
 

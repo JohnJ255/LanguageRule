@@ -84,6 +84,52 @@ fn animate_object(token: &Token, case: &str) -> bool {
     })
 }
 
+// An accusative can coincide with a *different* singular nominative
+// ("супруга"). Require an explicit subject agreeing with the governor
+// before treating it as an object. Never use a plural nominative, a name
+// or a dative/accusative guess as evidence for this exception.
+fn singular_homonym(prefix: &[Token], governor: &Token, object: &Token) -> bool {
+    let subject = match prefix {
+        [subject] => subject,
+        [dash, subject] if matches!(dash.raw, "—" | "–" | "«") => subject,
+        _ => return false,
+    };
+    let forms = object.original_readings();
+    if !object.raw.starts_with(char::is_lowercase)
+        || !forms
+            .iter()
+            .all(|r| r.pos.starts_with("NN:Anim:") && r.pos.contains(":Sin:"))
+        || !forms.iter().any(|acc| {
+            acc.pos.ends_with(":V")
+                && forms
+                    .iter()
+                    .any(|nom| nom.pos.ends_with(":Nom") && nom.lemma != acc.lemma)
+        })
+    {
+        return false;
+    }
+    governor.original_readings().iter().all(|r| {
+        let Some((base, gender)) = r.pos.rsplit_once(':') else {
+            return false;
+        };
+        if !base.starts_with("VB:Past:TRANS:") {
+            return false;
+        }
+        match subject.lower.as_str() {
+            "он" => gender == "Masc",
+            "она" => gender == "Fem",
+            "я" | "ты" => matches!(gender, "Masc" | "Fem"),
+            "они" | "мы" | "вы" => gender == "PL",
+            _ => {
+                !subject.original_readings().is_empty()
+                    && subject.original_readings().iter().all(|s| {
+                        s.pos.starts_with("NN:Anim:") && super::nominative(s) == Some(gender)
+                    })
+            }
+        }
+    })
+}
+
 fn infinitive(word: &Token, lex: &Lexicon) -> Option<String> {
     let stem = word.raw.strip_suffix("тся")?;
     let readings = word.original_readings();
@@ -122,10 +168,15 @@ pub(super) fn check(tokens: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
             }
             left => left,
         };
-        let [.., governor, object] = left else {
+        let [prefix @ .., governor, object] = left else {
             continue;
         };
-        if object_case(governor).is_some_and(|case| animate_object(object, case)) {
+        if object_case(governor).is_some_and(|case| {
+            animate_object(object, case)
+                || case == ":V"
+                    && !tokens.get(i + 1).is_some_and(|t| t.lower == "ли")
+                    && singular_homonym(prefix, governor, object)
+        }) {
             if let Some(form) = infinitive(target, lex) {
                 emit(
                     out,

@@ -266,6 +266,17 @@ fn postposed(ts: &[Token], lex: &Lexicon, out: &mut Vec<Finding>) {
     let Some([verb, tail @ ..]) = ru::postposed_predicate(ts) else {
         return;
     };
+    if let Some(form) = ru::counted_people(verb, tail, lex) {
+        emit(
+            out,
+            verb,
+            "LR_FALLBACK_RU_PAST_SUBJECT",
+            true,
+            "С количественной группой здесь возможно множественное число.",
+            form,
+        );
+        return;
+    }
     // Only the numeral one agrees with a singular head this way. In
     // particular, do not infer gender from a genitive after two or five.
     let (numeral, tail) = match tail {
@@ -598,7 +609,7 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
                     );
                 }
             }
-            if ru::negated_be(left, right, &ts[i + 2..]) {
+            if ru::negated_be(&ts[..=i], right, &ts[i + 2..]) {
                 emit(
                     out,
                     right,

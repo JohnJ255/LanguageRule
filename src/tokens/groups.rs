@@ -1,7 +1,88 @@
 //! Add a second layer of groups without erasing the local POS chunks.
 //! Use compatible readings of the entire phrase, never separate votes
 //! for case, number and gender.
-use super::{Language, Token};
+use super::{Language, Reading, Token};
+
+// A numeric compound has one lexical head, unlike a range, version,
+// subtraction or a typo after a number. Keep the latter tokens available
+// for spelling and grammar checks. The caller confirms right adjacency.
+pub(super) fn measure(before: &[Token], unit: &str, readings: &[Reading]) -> bool {
+    let [prefix @ .., count, dash] = before else {
+        return false;
+    };
+    if dash.raw != "-" || dash.space || !count.raw.bytes().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if !count.space
+        && (prefix.last().is_some_and(|p| p.raw == "-")
+            || matches!(prefix, [.., dot, part, end]
+            if dot.raw == "." && end.raw == "." && !end.space && !part.space && super::number(part)))
+    {
+        return false;
+    }
+    let capitals = unit.bytes().all(|c| c.is_ascii_uppercase());
+    (capitals || unit.bytes().all(|c| c.is_ascii_lowercase() || c == b'-'))
+        && readings.iter().any(|r| {
+            matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN")
+                || capitals && r.pos == "NNP"
+                || unit.contains('-') && r.pos == "JJ"
+        })
+}
+
+// Productive compound modifiers often have no standalone dictionary
+// entry. Admit them to a tentative NP, without inventing a POS tag, only
+// with a separate common noun head in the same sentence.
+pub(super) fn compound_modifier(ts: &[Token], start: usize, i: usize) -> bool {
+    let t = &ts[i];
+    if !t.readings.is_empty()
+        || !t.raw.contains('-')
+        || (!t.first && t.raw.starts_with(char::is_uppercase))
+    {
+        return false;
+    }
+    if t.raw.split_once('-').is_some_and(|(prefix, suffix)| {
+        prefix.chars().all(char::is_alphabetic) && suffix.chars().all(char::is_uppercase)
+    }) {
+        // A coded identifier is not evidence for a regular adjective.
+        return false;
+    }
+    let Some(head) = ts
+        .get(i + 1)
+        .filter(|n| !n.first && n.space && n.has("NN") && !n.has("NNP"))
+    else {
+        return false;
+    };
+    if i == start {
+        t.first || ts[i - 1].has("IN") || ts[i - 1].has("PCT")
+    } else {
+        !matches!(ts[start].lower.as_str(), "a" | "an" | "this" | "that") || !head.has("NNS")
+    }
+}
+
+// Decide whether to stop an existing NP; never infer a predicate from
+// an ambiguous first noun directly after a determiner ("a can of tea").
+pub(super) fn predicate(ts: &[Token], i: usize) -> bool {
+    let t = &ts[i];
+    let Some(n) = ts.get(i + 1).filter(|n| !n.first) else {
+        return false;
+    };
+    if t.has("MD") {
+        let main = if n.has("RB") {
+            ts.get(i + 2).filter(|v| !v.first)
+        } else {
+            Some(n)
+        };
+        return main.is_some_and(|v| v.readings.iter().any(|r| r.pos == "VB"));
+    }
+    // "A sound plan to ..." ends in a noun, despite the potential
+    // present-tense reading of "plan". Require agreement with a plural
+    // subject or a pronoun complement after the preposition.
+    let plural = i > 0 && (ts[i - 1].has("NNS") || ts[i - 1].has("NNPS"));
+    let to_object = ts.get(i + 2).is_some_and(|o| !o.first && o.has("PRP_O"));
+    (t.has("VBD") && (n.has("PRP_O") || n.has("CD")))
+        || (t.has("VBP") && n.has("TO") && (plural || to_object))
+        || (n.has("VBN") && matches!(t.lower.as_str(), "have" | "has" | "had"))
+}
 
 fn nominal(modifiers: &[Token], head: &Token) -> Option<bool> {
     if head.has("VB:") || head.has("ADJ:") || !head.space {
@@ -72,6 +153,19 @@ fn russian(ts: &mut [Token]) {
 }
 
 fn english(ts: &mut [Token]) {
+    // A modal and a bare verb form a chain, but an ambiguous modal
+    // (also a noun) is not itself the lexical head. Keep the beginning
+    // of the nested bare VP visible alongside the outer continuation.
+    for i in 1..ts.len() {
+        if ts[i - 1].has("MD")
+            && ts[i - 1].has("NN")
+            && ts[i - 1].chunks.contains(&"B-VP")
+            && ts[i].chunks.contains(&"I-VP")
+            && ts[i].readings.iter().any(|r| r.pos == "VB")
+        {
+            ts[i].chunks.push("B-VP");
+        }
+    }
     // A separated perfect tense is one verb group. Do not attach an
     // object or a following, independently finite verb to this group.
     for i in 2..ts.len() {

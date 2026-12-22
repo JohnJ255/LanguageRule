@@ -24,6 +24,65 @@
     </pattern>
     <disambig action="filter" postag="NN:Inanim:.*:R"/>
   </rule>
+  <!-- A feminine modifier plus a separate intransitive predicate
+       supports a nominal reading ("пила лежит", not "пила воду"). -->
+  <rule id="LR_RU_MODIFIED_SUBJECT">
+    <pattern>
+      <token postag="ADJ:(Posit|MPR):Fem:Nom" postag_regexp="yes"/>
+      <marker>
+        <and>
+          <token regexp="yes" case_sensitive="yes" postag="NN:Inanim:Fem:Sin:Nom">[а-яё]+</token>
+          <token postag="VB:Past:.*:Fem" postag_regexp="yes"/>
+        </and>
+      </marker>
+      <token postag="VB:(Past|Real|Fut):INTR:.*" postag_regexp="yes"/>
+    </pattern>
+    <disambig action="filter" postag="NN:(Anim|Inanim):Fem:Sin:Nom"/>
+  </rule>
+  <!-- A short adjective can coincide with an intransitive past verb.
+       Require both a nominal subject and a licensed place complement.
+       Masculine roles may take feminine agreement and common-gender
+       nouns cannot decide it, so do not force this interpretation. -->
+  <rule id="LR_RU_LOCATED_PREDICATE">
+    <pattern>
+      <token postag="NN:(Inanim:.*|Anim:Fem):Sin:Nom" postag_regexp="yes">
+        <exception postag="NN:(Anim:Masc|Name:.*|Fam:.*):Sin:Nom|VB:.*" postag_regexp="yes"/>
+      </token>
+      <marker>
+        <and>
+          <token postag="VB:Past:INTR:.*" postag_regexp="yes"/>
+          <token postag="ADJ:Short:.*" postag_regexp="yes"/>
+        </and>
+      </marker>
+      <token postag="PREP"/>
+      <or>
+        <token postag="NN:.*:(P|2P)" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">в|во|на</exception></token>
+        <token postag="NN:.*:R" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">у|около|возле</exception></token>
+        <token postag="NN:.*:T" postag_regexp="yes"><exception scope="previous" regexp="yes" negate="yes">перед|за|над|под</exception></token>
+      </or>
+    </pattern>
+    <disambig action="filter" postag="VB:Past:INTR:.*"/>
+  </rule>
+  <!-- At sentence start, the noun of a simple locative clause can
+       also be a genitive of a different noun ("коробка"/"коробок").
+       Do not choose a subject if a second nominative remains possible. -->
+  <rule id="LR_RU_INITIAL_LOCATED_SUBJECT">
+    <pattern>
+      <token postag="SENT_START"/>
+      <marker>
+        <and>
+          <token postag="NN:Inanim:Fem:Sin:Nom">
+            <exception postag="NN:Inanim:(Fem:Sin:Nom|.*:Sin:R)" postag_regexp="yes" negate_pos="yes"/>
+          </token>
+          <token postag="NN:Inanim:.*:Sin:R" postag_regexp="yes"/>
+        </and>
+      </marker>
+      <token postag="VB:Past:INTR:.*:(Masc|Fem|Neut)" postag_regexp="yes"/>
+      <token postag="PREP" regexp="yes">в|во|на</token>
+      <token postag="NN:.*:(P|2P)" postag_regexp="yes"/>
+    </pattern>
+    <disambig action="filter" postag="NN:Inanim:Fem:Sin:Nom"/>
+  </rule>
   <!-- Keep both the goal and the location reading. A prepositional
        complement is not an independent nominative subject. Leave the
        difficult case of a masculine role noun with feminine agreement

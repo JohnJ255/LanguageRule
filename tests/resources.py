@@ -16,9 +16,27 @@ SAMPLES = {
 }
 
 
-def measure(codes, memory, morphology, seconds, image="proof-local:6.8"):
+def varied_paragraph(code, limit=9000):
+    """Combine distinct control sentences, without cutting off the final word."""
+    from prose import pairs
+    rows = ("prose", "validation", "transfer", "holdout", "generalization",
+            "preview", "acceptance", "field", "frontier", "bridge", "crossing")
+    paragraph = ""
+    for name in rows:
+        for _, lang, before, _, good, after in pairs(name):
+            if lang != code:
+                continue
+            sentence = before + good + after + " "
+            if len(paragraph) + len(sentence) > limit:
+                return paragraph
+            paragraph += sentence
+    return paragraph
+
+
+def measure(codes, memory, morphology, seconds, image="proof-local:6.8", varied=False):
     args = ["--morphology-only"] if morphology else []
     languages = codes.split(",")
+    samples = {code: varied_paragraph(code) for code in languages} if varied else {}
     start = time.monotonic()
     cid = docker("run", "--rm", "-d", "--read-only", "--pull=never", "--cpus=.6",
                  f"--memory={memory}m", f"--memory-swap={memory}m",
@@ -37,6 +55,8 @@ def measure(codes, memory, morphology, seconds, image="proof-local:6.8"):
                 url = urls[1] + "/forms?" + urlencode(dict(word=word, language=code))
             else:
                 text = paragraph * (9000 // len(paragraph) if action == 1 else 1)
+                if action == 1 and varied:
+                    text = samples[code]
                 text += mistake + " " + str(n)
                 url = urls[0] + "/v2/check"
                 body = urlencode(dict(text=text, language=locale, enabledOnly="false",
@@ -74,6 +94,13 @@ def measure(codes, memory, morphology, seconds, image="proof-local:6.8"):
         with ThreadPoolExecutor(2) as pool:
             while len(times) < 8 or time.monotonic() < deadline:
                 times.extend(pool.map(query, range(len(times), len(times)+2)))
+        if not morphology:
+            for action, name in ((0, "forms"), (1, "varied" if varied else "repeated"), (2, "short")):
+                group = sorted(ms for n, ms in enumerate(times)
+                               if min((n // len(languages)) % 4, 2) == action)
+                if group:
+                    print(name, f"n={len(group)}", f"p50={group[math.ceil(len(group)*.50)-1]:.2f}ms",
+                          f"p95={group[math.ceil(len(group)*.95)-1]:.2f}ms")
         times.sort()
         metrics = docker("exec", cid, "cat", "/sys/fs/cgroup/memory.current",
                          "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.swap.peak",
@@ -102,5 +129,8 @@ if __name__ == "__main__":
     parser.add_argument("--memory", type=int, default=256)
     parser.add_argument("--codes", choices=["ru", "en", "ru,en"], default="ru,en")
     parser.add_argument("--morphology-only", action="store_true")
+    parser.add_argument("--varied", action="store_true", help="use distinct synthetic sentences for long requests")
     opts = parser.parse_args()
-    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image)
+    if opts.varied and opts.morphology_only:
+        parser.error("--varied requires full checking")
+    measure(opts.codes, opts.memory, opts.morphology_only, opts.seconds, opts.image, opts.varied)

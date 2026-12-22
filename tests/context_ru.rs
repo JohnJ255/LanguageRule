@@ -9,6 +9,17 @@ fn russian_governors_resolve_case_and_homographs_without_changing_the_dictionary
     let packs = Packs::load(root, &root.join("languages"), Some("ru"), false).unwrap();
     let ru = &packs.by_code("ru").unwrap().lexicon;
     for (text, word, prefix, suffix) in [
+        ("Коробка лежала в шкафу.", "Коробка", "NN:Inanim:", ":Nom"),
+        ("Коробка лежала в шкафу.", "лежала", "VB:Past:INTR:", ":Fem"),
+        ("Подруга стояла у окна.", "стояла", "VB:Past:INTR:", ":Fem"),
+        ("Острая пила лежит на полке.", "пила", "NN:Inanim:", ":Nom"),
+        ("Старая пила лежала в сарае.", "пила", "NN:Inanim:", ":Nom"),
+        (
+            "Старая пила лежала в сарае.",
+            "лежала",
+            "VB:Past:INTR:",
+            ":Fem",
+        ),
         ("Сестра посмотрела в окно.", "окно", "NN:Inanim:", ":V"),
         ("Рядом с ним сидела кошка.", "ним", "PNN:", ":T:P3"),
         ("Рядом с ней расцвели маки.", "ней", "PNN:", ":T:P3"),
@@ -78,6 +89,12 @@ fn russian_governors_resolve_case_and_homographs_without_changing_the_dictionary
         );
     }
     for (text, word) in [
+        ("Бабушка пила молоко.", "пила"),
+        ("Старая пила воду.", "пила"),
+        ("Старая пила. Лежала в шкафу.", "пила"),
+        ("Эта доска лежала.", "лежала"),
+        ("Водитель стояла в очереди.", "стояла"),
+        ("Староста стояла на улице.", "стояла"),
         ("С ней мы ушли домой.", "ней"),
         ("Поля заросли травой.", "Поля"),
         ("Вдали блестели крыши школы.", "школы"),

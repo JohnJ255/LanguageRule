@@ -2,6 +2,8 @@
 //! so require evidence on both sides of the candidate.
 use super::{emit, exact, unique, Finding, Replacement, Token};
 
+mod adjunct;
+
 fn subject_agrees(subject: &Token, tag: &str) -> bool {
     // A possessive may carry another dictionary reading ("his" as NNS).
     // It introduces a noun phrase, not the subject of a control verb.
@@ -34,7 +36,9 @@ fn companion(tail: &[Token]) -> bool {
     match tail {
         [person, ..] if person.has("PRP_O") || person.has("NNP") => true,
         [det, noun, ..] if det.has("DT") || det.has("PRP$") => {
-            noun.has("NN") || noun.has("JJ") && tail.get(2).is_some_and(|t| t.has("NN"))
+            noun.has("NN")
+                || noun.has("JJ") && tail.get(2).is_some_and(|t| t.has("NN"))
+                || adjunct::modified_companion(tail)
         }
         [group, ..] => group.has("NNS") && !group.has("VB"),
         _ => false,
@@ -54,10 +58,7 @@ fn directional(verb: &Token, particle: &Token, tail: &[Token]) -> bool {
                 | ("walk" | "drive" | "move" | "go", "on")
                 | ("stay" | "remain", "behind")
         )
-        && (closed(tail)
-            || matches!(tail, [prep, target, ..] if prep.has("IN")
-        && matches!(prep.lower.as_str(),"to" | "towards" | "toward" | "from" | "at")
-        && (target.has("DT") || target.has("NN") || target.has("PRP$"))))
+        && adjunct::after_particle(tail)
 }
 
 fn complement(lemma: &str, verb: &Token, object: &Token, tail: &[Token]) -> bool {
@@ -296,126 +297,6 @@ fn past_question(ts: &[Token], out: &mut Vec<Finding>) {
     }
 }
 
-// Require a closed phrase so a purpose clause ("... to see my doctor")
-// or a noun modifier ("the station manager") cannot be mistaken for the end.
-fn closed(rest: &[Token]) -> bool {
-    rest.first()
-        .is_none_or(|t| matches!(t.raw, "." | "!" | "?" | "…" | "”" | "\""))
-}
-
-// A determiner, an optional modifier and a nominal head. The head's
-// semantic class, not just the presence of a preposition, matters here.
-fn event_or_place(tail: &[Token], place: bool) -> bool {
-    let [det, rest @ ..] = tail else {
-        return false;
-    };
-    if !det.has("DT") || !matches!(det.lower.as_str(), "a" | "an" | "the") {
-        return false;
-    }
-    let head = match rest {
-        [noun, end @ ..] if closed(end) => noun,
-        [adj, noun, end @ ..] if (adj.has("JJ") || adj.has("NN")) && closed(end) => noun,
-        _ => return false,
-    };
-    // A scheduled gathering, like a weather event, can mark a boundary
-    // in time. Restrict the former to a definite occasion; do not treat
-    // an arbitrary appointment or a work schedule as evidence for motion.
-    let gathering = det.lower == "the"
-        && !rest.iter().take(2).any(|t| {
-            matches!(
-                t.lower.as_str(),
-                "board"
-                    | "staff"
-                    | "business"
-                    | "work"
-                    | "union"
-                    | "team"
-                    | "medical"
-                    | "family"
-                    | "department"
-                    | "office"
-            )
-        });
-    head.readings.iter().any(|r| {
-        r.pos.starts_with("NN")
-            && if place {
-                matches!(
-                    r.lemma.as_str(),
-                    "harbor"
-                        | "harbour"
-                        | "port"
-                        | "marina"
-                        | "pier"
-                        | "dock"
-                        | "shore"
-                        | "coast"
-                        | "island"
-                        | "mainland"
-                        | "ship"
-                        | "boat"
-                        | "camp"
-                        | "cabin"
-                        | "village"
-                        | "town"
-                        | "city"
-                        | "hotel"
-                        | "inn"
-                        | "house"
-                        | "station"
-                        | "airport"
-                )
-            } else {
-                matches!(
-                    r.lemma.as_str(),
-                    "rain"
-                        | "snow"
-                        | "storm"
-                        | "thunderstorm"
-                        | "downpour"
-                        | "blizzard"
-                        | "hurricane"
-                        | "tornado"
-                        | "flood"
-                        | "fog"
-                ) || gathering
-                    && matches!(
-                        r.lemma.as_str(),
-                        "meeting"
-                            | "conference"
-                            | "lecture"
-                            | "seminar"
-                            | "debate"
-                            | "ceremony"
-                            | "festival"
-                            | "concert"
-                            | "recital"
-                            | "performance"
-                            | "rehearsal"
-                            | "screening"
-                            | "show"
-                            | "parade"
-                            | "reception"
-                    )
-            }
-    })
-}
-
-fn timing(prep: &Token, tail: &[Token]) -> bool {
-    match prep.lower.as_str() {
-        "as" => matches!(tail, [adv, as_, possible, end @ ..]
-            if adv.has("RB") && matches!(adv.lower.as_str(), "soon" | "early" | "late" | "quickly")
-                && as_.lower == "as" && possible.lower == "possible" && closed(end)),
-        "before" | "after" | "at" => {
-            matches!(tail, [time, end @ ..] if time.has("NN") && closed(end) && matches!(
-                time.lower.as_str(), "dawn" | "daybreak" | "sunrise" | "sunup" | "sunset"
-                | "sundown" | "dusk" | "nightfall" | "dark" | "midnight" | "noon" | "midday"
-                | "breakfast" | "brunch" | "lunch" | "dinner" | "supper"))
-                || prep.lower != "at" && event_or_place(tail, false)
-        }
-        _ => false,
-    }
-}
-
 // Neither "want leave" nor "plan return" excludes a nominal object.
 // Preserve both readings and only offer a conditional suggestion for a
 // time of movement or a concrete destination, outside work/leave contexts.
@@ -423,23 +304,20 @@ fn motion(lemma: &str, ts: &[Token], index: usize) -> bool {
     let [_, _, verb, prep, tail @ ..] = &ts[index..] else {
         return false;
     };
-    if !verb.has("NN") || !prep.has("IN") {
+    if !verb.has("NN") {
         return false;
     }
     let evidence = match (lemma, verb.lower.as_str()) {
-        ("want", "leave" | "return") => timing(prep, tail),
-        ("plan", "return") => prep.lower == "to" && event_or_place(tail, true),
+        ("want", "leave" | "return") => adjunct::timing(&ts[index + 3..]),
+        ("plan", "return") => prep.lower == "to" && prep.has("IN") && adjunct::destination(tail),
         _ => false,
     };
     if !evidence {
         return false;
     }
-    !ts[..=index]
-        .iter()
-        .rev()
-        .take(8)
-        .flat_map(|t| &t.readings)
-        .any(|r| {
+    let prefix = &ts[index.saturating_sub(7)..=index];
+    !prefix.iter().any(|t| t.raw == "HR")
+        && !prefix.iter().flat_map(|t| &t.readings).any(|r| {
             matches!(
                 r.lemma.as_str(),
                 "work"
@@ -449,6 +327,8 @@ fn motion(lemma: &str, ts: &[Token], index: usize) -> bool {
                     | "employer"
                     | "worker"
                     | "manager"
+                    | "supervisor"
+                    | "commander"
                     | "boss"
                     | "company"
                     | "office"
@@ -460,6 +340,8 @@ fn motion(lemma: &str, ts: &[Token], index: usize) -> bool {
                     | "military"
                     | "permission"
                     | "approval"
+                    | "absence"
+                    | "request"
                     | "vacation"
                     | "holiday"
             )

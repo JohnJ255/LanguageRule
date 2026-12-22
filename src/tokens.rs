@@ -113,7 +113,7 @@ fn native_tokens<'a>(
     let mut end = 0;
     static EN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(&format!(
-            r"[0-9]+(?:[a-zA-Z]+[0-9]+){{2,}}\b|\p{{L}}+(?:[0-9]+\p{{L}}+)+[0-9]*\b|{}",
+            r"(?:[A-Z]+-)?[0-9]+['’][sS]\b|[0-9]+(?:[a-zA-Z]+[0-9]+){{2,}}\b|\p{{L}}+(?:[0-9]+\p{{L}}+)+[0-9]*\b|{}",
             TOKENS.as_str()
         ))
         .unwrap()
@@ -270,6 +270,34 @@ fn native_tokens<'a>(
                 }
             })
             .clone();
+        if lex.lang == Language::English
+            && m.start() == end
+            && groups::measure(&result, raw, &readings)
+        {
+            result.pop(); // hyphen
+            let quantity = result.last_mut().unwrap();
+            quantity.raw = &text[quantity.start..m.end()];
+            quantity.lower = quantity.raw.to_lowercase();
+            quantity.end = m.end();
+            // A compound is not a cardinal. Leave its lexical roles to
+            // context rules, rather than copying the unit's noun reading.
+            quantity.readings.clear();
+            // Some compounds also name the bearer of the property.
+            // Confirm the productive noun model with a spelled-out count.
+            if raw.contains('-')
+                && lex
+                    .analyze(&format!("one-{raw}"))
+                    .iter()
+                    .any(|r| r.pos == "NN")
+            {
+                quantity.readings.push(Reading {
+                    lemma: quantity.raw.to_owned(),
+                    pos: "NN".to_owned(),
+                });
+            }
+            end = m.end();
+            continue;
+        }
         result.push(Token {
             raw,
             lower: raw.to_lowercase(),
@@ -294,7 +322,13 @@ fn native_tokens<'a>(
         let abbreviation = t.raw == "."
             && !t.space
             && p.zip(n).is_some_and(|(p, n)| {
-                (number(p) && number(n) && !n.space)
+                (number(p)
+                    && !n.space
+                    && (number(n)
+                        || lex.lang == Language::English
+                            && n.raw
+                                .split_once('-')
+                                .is_some_and(|(x, _)| x.bytes().all(|b| b.is_ascii_digit()))))
                     || (p.raw.chars().count() == 1
                         && p.raw.starts_with(char::is_uppercase)
                         && n.raw.starts_with(char::is_uppercase)
@@ -512,6 +546,17 @@ fn native_tokens<'a>(
                             || s.starts_with("JJ")
                             || matches!(s, "VBG" | "VBN" | "RB")
                     });
+                } else if prev == "to"
+                    && t.has("NNP")
+                    && t.raw.starts_with(char::is_uppercase)
+                    && n.is_some_and(|next| next.lower == "'s" && !next.space)
+                    && right
+                        .get(1)
+                        .is_some_and(|head| !head.first && (head.has("NN") || head.has("JJ")))
+                {
+                    // The possessive owner of a destination is a name,
+                    // not a namesake infinitive governed by "to".
+                    t.prefer(|tag| tag.starts_with("NNP"));
                 } else if matches!(
                     prev,
                     "could"
@@ -737,14 +782,25 @@ fn chunks(ts: &mut [Token], lang: Language) {
             && ts[i - 1].chunks.iter().any(|tag| tag.starts_with("E-NP"));
         if !ru
             && !finite_after_subject
-            && (t.has("NN") || t.has("JJ") || t.has("DT") || t.has("PRP") || t.has("CD"))
+            && (t.first
+                || !ts[i - 1].chunks.iter().any(|tag| tag.starts_with("E-NP"))
+                || !groups::predicate(ts, i))
+            && (t.has("NN")
+                || t.has("JJ")
+                || t.has("DT")
+                || t.has("PRP")
+                || t.has("CD")
+                || groups::compound_modifier(ts, i, i))
         {
             let mut head = None;
             for (k, t) in ts[i..].iter().take(32).enumerate() {
                 if k > 0 && t.first {
                     break;
                 }
-                if t.has("PRP") && !t.has("PRP$") {
+                if t.has("PRP")
+                    && !t.has("PRP$")
+                    && !(t.has("DT") && ts.get(i + k + 1).is_some_and(|n| !n.first && n.has("JJ")))
+                {
                     if k == 0 {
                         head = Some(i)
                     }
@@ -762,7 +818,13 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 {
                     continue;
                 }
+                if head.is_none() && groups::compound_modifier(ts, i, i + k) {
+                    continue;
+                }
                 if t.has("NN") {
+                    if k > 0 && head.is_some() && groups::predicate(ts, i + k) {
+                        break;
+                    }
                     if k > 0
                         && (t.has("VBZ") || t.has("VBP"))
                         && head.is_some()
@@ -831,7 +893,16 @@ fn chunks(ts: &mut [Token], lang: Language) {
             }
             continue;
         }
+        // Keep the infinitival link inside a verb chain. "To" before a
+        // nominal, including a possessive, still starts a preposition.
+        let infinitival = !ru
+            && t.has("TO")
+            && matches!(previous, Some("B-VP" | "I-VP"))
+            && ts.get(i + 1).is_some_and(|n| {
+                !n.first && !n.has("NN") && n.readings.iter().any(|r| r.pos == "VB")
+            });
         let tag = if t.has("VB")
+            || infinitival
             || t.has("MD")
             || ru && t.lower == "не" && ts.get(i + 1).is_some_and(|n| n.has("VB:"))
         {
@@ -888,6 +959,14 @@ fn possessive_head(tail: &[Token]) -> bool {
 // Only XML sees the zero-width sentence anchors.
 pub(crate) fn anchored<'a>(tokens: Vec<Token<'a>>) -> Vec<Token<'a>> {
     let mut result = Vec::with_capacity(tokens.len());
+    append_anchored(&mut result, tokens);
+    result
+}
+
+pub(crate) fn append_anchored<'a>(
+    result: &mut Vec<Token<'a>>,
+    tokens: impl IntoIterator<Item = Token<'a>>,
+) {
     for t in tokens {
         if t.first {
             result.push(Token {
@@ -902,5 +981,4 @@ pub(crate) fn anchored<'a>(tokens: Vec<Token<'a>>) -> Vec<Token<'a>> {
         }
         result.push(t);
     }
-    result
 }

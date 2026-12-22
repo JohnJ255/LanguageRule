@@ -150,6 +150,7 @@ fn elements<'a>(n: Element<'a>) -> impl Iterator<Item = Element<'a>> {
 mod context;
 pub(crate) mod disambiguation;
 mod filters;
+mod starts;
 use context::ContextRegex;
 use filters::Filter;
 type Capture = Option<std::ops::Range<usize>>;
@@ -356,6 +357,17 @@ struct Part {
     min: usize,
     max: usize,
     skip: usize,
+}
+
+impl Part {
+    fn accepts(&self, ts: &[Token], index: usize, path: &[Capture], raw: bool) -> bool {
+        let test = |p: &Predicate| p.matches(ts, index, path, raw);
+        if self.all {
+            self.tests.iter().all(test)
+        } else {
+            self.tests.iter().any(test)
+        }
+    }
 }
 
 struct Unify {
@@ -627,12 +639,7 @@ impl Pattern {
             if end > at {
                 spend(budget)?
             }
-            let test = |p: &Predicate| p.matches(ts, end, path, self.raw);
-            if !(if part.all {
-                part.tests.iter().all(test)
-            } else {
-                part.tests.iter().any(test)
-            }) {
+            if !part.accepts(ts, end, path, self.raw) {
                 break;
             }
             end += 1;
@@ -1419,6 +1426,7 @@ impl Grammar {
         let reference_day = self.reference_day.or_else(filters::today);
         let mut starts: HashMap<&str, Vec<usize>> = HashMap::new();
         let all: Vec<_> = (0..tokens.len()).collect();
+        let mut repeated = starts::Starts::new(tokens);
         for (i, t) in tokens.iter().enumerate() {
             starts.entry(&t.lower).or_default().push(i);
         }
@@ -1451,7 +1459,7 @@ impl Grammar {
                 }
                 continue;
             }
-            let mut indices = &all;
+            let mut indices: Option<&[usize]> = None;
             let part = &rule.pattern.parts[0];
             if part.min > 0 && part.tests.len() == 1 {
                 let p = &part.tests[0];
@@ -1460,10 +1468,16 @@ impl Grammar {
                         let Some(found) = starts.get(literal.as_str()) else {
                             continue;
                         };
-                        indices = found;
+                        indices = Some(found);
                     }
                 }
             }
+            let indices = match indices {
+                Some(found) => found,
+                None => repeated
+                    .sparse(&rule.pattern, tokens, &mut budget)?
+                    .unwrap_or(&all),
+            };
             'candidate: for &i in indices {
                 let Some(path) = rule.pattern.find(tokens, i, &mut budget)? else {
                     continue;

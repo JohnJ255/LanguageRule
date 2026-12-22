@@ -221,6 +221,61 @@ pub(super) fn postposed_predicate<'s, 't>(ts: &'s [Token<'t>]) -> Option<&'s [To
     None
 }
 
+// "Стояло три человека" and "стояли три человека" are both possible.
+// Only a masculine/feminine singular verb conflicts with both readings.
+// Require a counted animate subject, not a measure or direct object.
+pub(super) fn counted_people(verb: &Token, tail: &[Token], lex: &Lexicon) -> Option<String> {
+    let [number, rest @ ..] = tail else {
+        return None;
+    };
+    if !number.has("Num") {
+        return None;
+    }
+    let (modifier, noun, after) = match rest {
+        [a, n, after @ ..] if a.has("ADJ:Posit:PL:") && n.has("NN:Anim:") => (Some(a), n, after),
+        [n, after @ ..] => (None, n, after),
+        _ => return None,
+    };
+    if !after
+        .iter()
+        .all(|t| matches!(t.raw, "." | "?" | "!" | "…" | "»" | "”"))
+        || noun.raw.starts_with(char::is_uppercase)
+        || noun.readings.iter().any(|r| !r.pos.starts_with("NN:Anim:"))
+        || !verb
+            .readings
+            .iter()
+            .filter(|r| r.pos.starts_with("VB:"))
+            .all(|r| {
+                r.pos.starts_with("VB:Past:INTR:")
+                    && (r.pos.ends_with(":Masc") || r.pos.ends_with(":Fem"))
+            })
+    {
+        return None;
+    }
+    let counted = noun.readings.iter().any(|r| {
+        let Some(gender) = r.pos.split(':').nth(2) else {
+            return false;
+        };
+        number.readings.iter().any(|n| {
+            let small = match n.lemma.as_str() {
+                "два" | "оба" if n.pos == format!("Num:{gender}:Nom") => true,
+                "три" | "четыре" if n.pos == "NumC:Nom" => true,
+                _ if n.pos == "NumC:Nom" => false,
+                _ => return false,
+            };
+            r.pos.ends_with(if small { ":Sin:R" } else { ":PL:R" })
+                && modifier.is_none_or(|a| {
+                    super::exact(a, "ADJ:Posit:PL:R")
+                        || small && gender == "Fem" && super::exact(a, "ADJ:Posit:PL:Nom")
+                })
+        })
+    });
+    if !counted {
+        return None;
+    }
+    past_plural(verb, lex)
+}
+
 // Even an intransitive predicate can govern an accusative of duration
 // or distance ("дежурил долгие часы"). Do not confuse an explicit
 // amount with a physical object such as "старые часы".
@@ -285,10 +340,56 @@ fn place(tokens: &[Token]) -> bool {
         })
 }
 
-// "Небыли" is a valid inflection of "небыль". Only suggest a split
-// after a plural personal subject and before a predicate or final location.
-pub(super) fn negated_be(subject: &Token, word: &Token, tail: &[Token]) -> bool {
-    if word.raw != "небыли" || !matches!(subject.lower.as_str(), "мы" | "вы" | "они") {
+// A plural animate subject can license "не были". Avoid a possible
+// genitive of the work ("авторы небыли") and a preposed object.
+fn people_subject(prefix: &[Token], subject: &Token) -> bool {
+    let prefix = match prefix {
+        [dash, rest @ ..] if matches!(dash.raw, "—" | "–" | "«") => rest,
+        _ => prefix,
+    };
+    prefix.len() <= 2
+        && prefix
+            .iter()
+            .all(|a| super::exact(a, "ADJ:Posit:PL:Nom") || super::exact(a, "ADJ:MPR:PL:Nom"))
+        && subject
+            .readings
+            .iter()
+            .any(|r| r.pos.starts_with("NN:Anim:") && r.pos.ends_with(":PL:Nom"))
+        && subject.readings.iter().all(|r| {
+            r.pos.starts_with("VB:IMP:")
+                || r.pos.starts_with("NN:Anim:")
+                    && r.pos.ends_with(":PL:Nom")
+                    && !matches!(
+                        r.lemma.as_str(),
+                        "автор"
+                            | "сочинитель"
+                            | "рассказчик"
+                            | "писатель"
+                            | "читатель"
+                            | "слушатель"
+                            | "любитель"
+                            | "ценитель"
+                            | "герой"
+                            | "персонаж"
+                            | "создатель"
+                            | "знаток"
+                            | "поклонник"
+                            | "критик"
+                    )
+        })
+}
+
+// "Небыли" is also a valid inflection of "небыль". Require a subject
+// on the left and a predicate or final location on the right.
+pub(super) fn negated_be(left: &[Token], word: &Token, tail: &[Token]) -> bool {
+    if word.raw != "небыли" {
+        return false;
+    }
+    let Some((subject, prefix)) = left.split_last() else {
+        return false;
+    };
+    if !matches!(subject.lower.as_str(), "мы" | "вы" | "они") && !people_subject(prefix, subject)
+    {
         return false;
     }
     let Some(predicate) = tail.first() else {

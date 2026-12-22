@@ -47,7 +47,7 @@ impl Language {
 }
 
 /// Один словарный разбор. У слова может быть несколько лемм и наборов признаков.
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq, Hash)]
 pub struct Reading {
     /// Начальная форма слова.
     pub lemma: String,
