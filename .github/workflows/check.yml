@@ -33,6 +33,7 @@ jobs:
       - run: python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
       - run: python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
       - run: python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
+      - run: python3 -B tests/prose.py --corpus contrast --min-fixes 11 --min-first 11 --max-alerts 1 --details
       - run: docker run --rm --network=none --memory=544m --memory-swap=768m proof-local:6.8 --coverage
       - run: docker build --target replay -t proof-replay .
       - name: Check the 39 English XML rows independently against their own annotations

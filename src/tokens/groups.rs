@@ -61,6 +61,112 @@ pub(super) fn counted_plural(tail: &[Token]) -> Option<usize> {
     None
 }
 
+// A superlative immediately before a partitive "of" can itself be
+// the head ("the tallest of the trees"), unlike "the tallest tree".
+// Preserve the degree reading as well as the nominal one.
+pub(super) fn partitive(word: &mut Token, tail: &[Token]) {
+    let [of, determiner, rest @ ..] = tail else {
+        return;
+    };
+    if of.first
+        || of.lower != "of"
+        || determiner.first
+        || !(determiner.has("DT") || determiner.has("PRP$"))
+        || counted_plural(rest).is_none()
+    {
+        return;
+    }
+    let mut readings = word.readings.clone();
+    readings.push(Reading {
+        lemma: word.lower.clone(),
+        pos: "NN".into(),
+    });
+    word.set_readings(readings);
+}
+
+// Do not fold a name into the preceding preposition's dictionary
+// noun sense. A capitalized adjective before a final common plural
+// ("in Italian towns") is not a place followed by a singular verb.
+pub(super) fn place_modifier(before: &Token, tail: &[Token]) -> bool {
+    let [name, head, rest @ ..] = tail else {
+        return false;
+    };
+    before.has("IN")
+        && !name.first
+        && name.raw.starts_with(char::is_uppercase)
+        && name.has("NNP")
+        && name.has("JJ")
+        && !head.first
+        && head.has("NNS")
+        && !head.has("NNP")
+        && (head.last
+            || rest
+                .first()
+                .is_some_and(|t| matches!(t.raw, "." | "," | "!" | "?")))
+}
+
+// Distinguish a possessive NP governed by a preposition or a copula
+// from contracted "is" and "has". Both the owner and the possessed
+// head must be present in the same short phrase.
+pub(super) fn possessive(prefix: &[Token], tail: &[Token]) -> bool {
+    let Some((owner, left)) = prefix.split_last() else {
+        return false;
+    };
+    if owner.first || !owner.has("NN") || owner.has("WP") {
+        return false;
+    }
+    // Do not reach back to a previous clause or to a detached adjunct.
+    let governed = left
+        .last()
+        .is_some_and(|w| matches!(w.lower.as_str(), "is" | "was" | "are" | "were"))
+        || left
+            .iter()
+            .rev()
+            .take(5)
+            .take_while(|w| {
+                !w.last
+                    && !w.has("PCT")
+                    // "for" also has a conjunction sense. Before a
+                    // possessive pronoun it governs a nominal object.
+                    && (!w.has("CC") || w.lower == "for" && owner.has("PRP"))
+                    && (w.has("IN")
+                        || w.has("DT")
+                        || w.has("JJ")
+                        || w.has("NNP")
+                        || w.raw.contains('-')
+                        || w.has("NN") && w.raw.starts_with(char::is_uppercase))
+            })
+            .any(|w| w.has("IN"));
+    if !governed {
+        return false;
+    }
+    for (i, w) in tail.iter().take(6).enumerate() {
+        if w.first || w.has("PCT") || w.has("IN") || w.has("DT") || w.has("PRP") {
+            break;
+        }
+        if w.has("NN") && !w.has("RB") && !w.has("VBG") && (!w.has("VBN") || w.has("NNP")) {
+            return true;
+        }
+        if w.has("VBN") {
+            return i == 0
+                && owner.lower == "one"
+                && tail.get(1).is_some_and(|n| !n.first && n.has("NN"));
+        }
+        if !(w.has("JJ") || w.has("RB") || w.has("CD") || i > 0 && w.has("CC")) {
+            break;
+        }
+    }
+    false
+}
+
+// Polite and comparative adverbs may intervene between the modal
+// and its verb. Require an actual bare verb, not "you please her".
+pub(super) fn modal_adverb(prefix: &[Token], word: &Token) -> bool {
+    matches!(prefix, [.., modal, link] if !word.first && !link.first && modal.has("MD")
+        && (link.has("PRP_S") && word.lower == "please"
+            || link.lower == "as" && word.lower == "well"))
+}
+
 // A numeric compound has one lexical head, unlike a range, version,
 // subtraction or a typo after a number. Keep the latter tokens available
 // for spelling and grammar checks. The caller confirms right adjacency.
@@ -144,10 +250,10 @@ pub(super) fn predicate(ts: &[Token], i: usize) -> bool {
         && ts[i - 2].first
         && matches!(ts[i - 2].lower.as_str(), "a" | "an" | "each")
         && ts[i - 1].has("NN")
-        && ts[i - 1]
-            .readings
-            .iter()
-            .all(|r| matches!(r.pos.as_str(), "NN" | "NN:UN" | "NN:U"))
+        && ts[i - 1].readings.iter().all(|r| {
+            matches!(r.pos.as_str(), "NN" | "NN:UN" | "NN:U")
+                || r.pos == "JJ" && ts[i - 1].has("NN:UN") && n.has("PCT")
+        })
     {
         return true;
     }

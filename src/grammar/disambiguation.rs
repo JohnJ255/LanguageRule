@@ -19,6 +19,7 @@ pub struct Rules {
     rules: Vec<Rule>,
     needs_chunks: bool,
     needs_anchor: bool,
+    penn_quotes: bool,
 }
 
 struct Rule {
@@ -65,6 +66,11 @@ impl Rules {
             return Err(io::Error::other("expected disambiguation rules"));
         }
         let mut result = Self::default();
+        result.penn_quotes = root.descendants().any(|n| {
+            (n.has_tag_name("token") || n.has_tag_name("exception"))
+                && n.attribute("postag")
+                    .is_some_and(|tag| tag.contains("``") || tag.contains("''"))
+        });
         let mut ids = HashSet::new();
         let mut features = HashSet::new();
         let mut cache = Cache::new();
@@ -195,7 +201,35 @@ impl Rules {
             return Err("context requires unanchored tokens");
         }
         let mut budget = BUDGET;
-        self.run(lex, tokens, &mut budget)
+        if !self.penn_quotes || lex.lang != crate::Language::English {
+            return self.run(lex, tokens, &mut budget);
+        }
+        // Only a context document using Penn quote tags needs these
+        // candidates. Unresolved pairs are not evidence of either type
+        // of quotation mark (e.g. an inch mark in a measurement).
+        let mut quotes = Vec::new();
+        for (index, t) in tokens.iter_mut().enumerate() {
+            if t.raw == "\"" && !t.has("``") && !t.has("''") {
+                let mut readings = t.readings.clone();
+                readings.extend(["``", "''"].map(|pos| crate::Reading {
+                    lemma: t.raw.into(),
+                    pos: pos.into(),
+                }));
+                t.set_readings(readings);
+                quotes.push(index);
+            }
+        }
+        let result = self.run(lex, tokens, &mut budget);
+        for index in quotes {
+            let t = &mut tokens[index];
+            if result.is_err() {
+                t.readings = t.original_readings().to_vec();
+            } else if t.has("``") && t.has("''") {
+                t.readings
+                    .retain(|r| !matches!(r.pos.as_str(), "``" | "''"));
+            }
+        }
+        result
     }
 
     fn run(&self, lex: &Lexicon, tokens: &mut [Token], budget: &mut usize) -> Result<()> {

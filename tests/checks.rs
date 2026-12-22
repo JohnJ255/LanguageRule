@@ -8,6 +8,43 @@ fn checker(language: Language) -> Checker {
 }
 
 #[test]
+fn optional_xml_rows_do_not_shadow_regular_rows_or_leak_between_calls() {
+    use languagerule::{CheckLevel, YoPolicy};
+    let checker = Checker::from_text("test\ttest\tNN\n", r#"<rules><category id="X" name="X">
+        <rulegroup id="SAME">
+            <rule tags="extra,picky"><pattern><token>test</token></pattern><message>optional</message></rule>
+            <rule><pattern><token>test</token></pattern><message>regular</message></rule>
+        </rulegroup>
+        <rulegroup id="GROUP" tags="picky">
+            <rule><pattern><token>value</token></pattern><message>extra</message></rule>
+        </rulegroup>
+        <rule id="OFF" tags="picky" default="off"><pattern><token>off</token></pattern><message>off</message></rule>
+    </category></rules>"#).unwrap();
+    for (level, expected) in [
+        (CheckLevel::Default, vec!["regular"]),
+        (CheckLevel::Picky, vec!["optional", "extra"]),
+        (CheckLevel::Default, vec!["regular"]),
+    ] {
+        let results = checker
+            .check_with_options(
+                "test value off",
+                &HashSet::new(),
+                &HashSet::new(),
+                YoPolicy::Optional,
+                level,
+            )
+            .unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|h| h.message.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn xml_context_exclusions_and_inflection_are_not_spelling() {
     let mut engine = checker(Language::English);
     engine.grammar=Grammar::parse(r#"<rules><category id="STYLE" name="Style">

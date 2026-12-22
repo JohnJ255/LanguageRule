@@ -1,4 +1,4 @@
-use languagerule::{valid_word, Language, Packs, YoPolicy};
+use languagerule::{valid_word, CheckLevel, Language, Packs, YoPolicy};
 use serde_json::{json, Value};
 use std::{collections::HashMap, env, io, path::Path};
 use std::{collections::HashSet, sync::Arc, thread};
@@ -137,6 +137,7 @@ fn check(request: &mut Request, packs: &Packs, partial: bool) -> Result<Value, u
             "text",
             "disabledRules",
             "enabledOnly",
+            "level",
             "yo",
             "personalWords",
         ],
@@ -153,6 +154,11 @@ fn check(request: &mut Request, packs: &Packs, partial: bool) -> Result<Value, u
         .and_then(|locale| packs.by_locale(locale))
         .and_then(|p| p.checker.as_ref())
         .ok_or(400u16)?;
+    let level = match args.get("level").map(String::as_str) {
+        None | Some("default") => CheckLevel::Default,
+        Some("picky") => CheckLevel::Picky,
+        _ => return Err(400),
+    };
     let yo = match args.get("yo").map(String::as_str) {
         None => YoPolicy::Optional,
         Some("optional") if checker.lexicon.lang == Language::Russian => YoPolicy::Optional,
@@ -165,7 +171,7 @@ fn check(request: &mut Request, packs: &Packs, partial: bool) -> Result<Value, u
     }
     let personal = personal_words(args.get("personalWords").map(String::as_str))?;
     let matches = checker
-        .check_with_yo(text, &disabled, &personal, yo)
+        .check_with_options(text, &disabled, &personal, yo, level)
         .map_err(|_| 503u16)?;
     Ok(json!({"matches":matches,"experimental":true,"parity":false}))
 }

@@ -392,6 +392,66 @@ fn native_tokens<'a>(
                             pos: pos.into(),
                         });
                     }
+                } else if t.lower == "'s" && !t.space && !t.first && groups::possessive(left, right)
+                {
+                    t.prefer(|s| s == "POS");
+                } else if prev == "'s"
+                    && p.is_some_and(|p| p.has("POS") && !p.has("VB"))
+                    && t.has("VBN")
+                    && t.has("VBD")
+                    && !t.has("NNP")
+                    && n.is_some_and(|w| w.has("NN") && !w.has("IN"))
+                {
+                    // With a resolved possessive, the participle in
+                    // "one's borrowed coat" modifies a noun. A finite
+                    // past reading would make the owner look plural.
+                    t.prefer(|s| s == "VBN" || s.starts_with("JJ"));
+                } else if prev == "the" && t.has("JJS") && !t.has("NN") {
+                    groups::partitive(t, right);
+                } else if t.has("PDT")
+                    && t.has("PRP")
+                    && n.is_some_and(|w| w.has("CD") && !w.has("PRP") || number(w))
+                {
+                    // "all four" is a single quantified group, not an
+                    // appositive pronoun following another noun phrase.
+                    t.prefer(|s| matches!(s, "DT" | "PDT"));
+                } else if t.has("IN") && groups::place_modifier(t, right) {
+                    t.prefer(|s| s == "IN");
+                    right[0].prefer(|s| s == "JJ");
+                } else if groups::modal_adverb(left, t)
+                    && n.is_some_and(|w| w.readings.iter().any(|r| r.pos == "VB"))
+                {
+                    t.prefer(|s| matches!(s, "VB" | "VBP" | "RB"));
+                } else if !t.first
+                    && t.readings.iter().any(|r| r.pos == "VB")
+                    && p.is_some_and(|w| groups::modal_adverb(&left[..left.len() - 1], w))
+                {
+                    t.prefer(|s| s == "VB");
+                } else if t.has("NN")
+                    && matches!(&*right, [by, again, ..] if !by.first && !again.first
+                    && by.lower == "by" && again.lower == t.lower && again.has("NN"))
+                {
+                    t.prefer(|s| s.starts_with("NN"));
+                } else if prev == "you"
+                    && p.is_some_and(|p| p.first)
+                    && t.has("NNS")
+                    && n.is_some_and(|w| w.has("VBP"))
+                {
+                    t.prefer(|s| s == "NNS");
+                } else if matches!(prev, "this" | "each" | "either" | "neither")
+                    && t.has("NNS")
+                    && t.has("VBZ")
+                    && n.is_some_and(|w| w.has("MD"))
+                    && matches!(&*left, [.., wh, det] if !det.first && wh.has("WP"))
+                {
+                    // In "what each makes will ..." an embedded clause
+                    // closes before the matrix modal.
+                    t.prefer(|s| s == "VBZ");
+                } else if t.has("CC")
+                    && p.is_some_and(|p| p.raw.len() == 1 && p.raw.starts_with(char::is_uppercase))
+                    && n.is_some_and(|n| n.raw.len() == 1 && n.raw.starts_with(char::is_uppercase))
+                {
+                    t.prefer(|s| s == "CC");
                 } else if p.is_some_and(|p| p.has("PRP_S") && !p.first)
                     && left.len() >= 2
                     && matches!(

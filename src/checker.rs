@@ -1,3 +1,4 @@
+mod orthography;
 mod resolve;
 
 use crate::{
@@ -100,6 +101,16 @@ pub struct Checker {
     messages: HashMap<String, String>,
 }
 
+/// Уровень проверки для одного запроса. Не изменяет загруженный пакет.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CheckLevel {
+    /// Обычная проверка HTTP: без дополнительных XML-советов `picky`.
+    #[default]
+    Default,
+    /// Все активные правила, включая `picky`; не включает отключённые.
+    Picky,
+}
+
 /// Политика восстановления «ё» для русского пакета.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum YoPolicy {
@@ -183,7 +194,9 @@ impl Checker {
     }
 
     /// Проверяет неизменённую строку с [`YoPolicy::Optional`]. Возвращает
-    /// непересекающиеся замечания по порядку их появления.
+    /// непересекающиеся замечания по порядку их появления. Для совместимости
+    /// использует [`CheckLevel::Picky`]. Для обычной проверки HTTP используйте
+    /// [`Self::check_with_options`] с [`CheckLevel::Default`].
     ///
     /// * `disabled` — точные ID правил, а не названия категорий.
     /// * `personal` — допустимые написания **только для этого вызова**.
@@ -222,6 +235,23 @@ impl Checker {
         personal: &HashSet<String>,
         yo: YoPolicy,
     ) -> Result<Vec<Match>, &'static str> {
+        self.check_with_options(text, disabled, personal, yo, CheckLevel::Picky)
+    }
+
+    /// Явно задаёт политику «ё» и уровень проверки. На обоих уровнях
+    /// `disabled` и `personal` сохраняют действие в пределах вызова.
+    ///
+    /// # Ошибки
+    ///
+    /// Те же ограничения, что у [`Self::check`].
+    pub fn check_with_options(
+        &self,
+        text: &str,
+        disabled: &HashSet<&str>,
+        personal: &HashSet<String>,
+        yo: YoPolicy,
+        level: CheckLevel,
+    ) -> Result<Vec<Match>, &'static str> {
         if text.encode_utf16().count() > 20000 {
             return Err("text too long");
         }
@@ -252,6 +282,7 @@ impl Checker {
             &tokens,
             &self.speller,
             &self.lexicon,
+            level,
             disabled,
             personal,
             &mut out,
@@ -697,6 +728,20 @@ impl Checker {
                     words
                 })
                 .clone();
+            // Only alternatives are cached; the same token may be a name
+            // here but a misspelling outside this particular group.
+            if (replacements.is_empty() && orthography::name(text, tokens, i, ru))
+                || (!ru
+                    && !t.last
+                    && w.contains('-')
+                    && replacements.iter().all(|s| s.contains('-'))
+                    && next.is_some_and(|n| {
+                        &text[t.end..n.start] == " "
+                            && orthography::modifier(&self.lexicon, &self.speller, &w, n)
+                    }))
+            {
+                continue;
+            }
             if let Some(split) = self.speller.article_split(t, prev, next) {
                 replacements.retain(|s| s != &split);
                 replacements.insert(0, split);

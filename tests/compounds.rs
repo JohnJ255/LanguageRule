@@ -2,6 +2,106 @@ use languagerule::{Checker, Language, Lexicon, YoPolicy};
 use std::{collections::HashSet, path::Path, sync::Arc};
 
 #[test]
+fn spelling_exceptions_are_local_and_require_independent_evidence() {
+    let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let root = Path::new(&root);
+    for lang in [Language::Russian, Language::English] {
+        let engine = Checker::load(root, Arc::new(Lexicon::load(root, lang).unwrap())).unwrap();
+        let (id, clean, errors): (&str, &[&str], &[(&str, &str)]) = if lang == Language::Russian {
+            // Mixed scripts retain the more specific XML rule. Disabling it
+            // must still expose the underlying dictionary miss.
+            for word in ["QРS", "Кoмпьютер"] {
+                // Cyrillic Р; Latin o
+                let text = format!("Вот {word}.");
+                for (skip, expected) in [
+                    (HashSet::new(), "Latin_letters"),
+                    (HashSet::from(["Latin_letters"]), "MORFOLOGIK_RULE_RU_RU"),
+                ] {
+                    let hits = engine.check(&text, &skip, &HashSet::new()).unwrap();
+                    assert!(
+                        hits.iter().any(|m| m.rule.id == expected
+                            && m.offset == 4
+                            && m.length == word.encode_utf16().count()),
+                        "{text}: {hits:?}"
+                    );
+                }
+            }
+            (
+                "MORFOLOGIK_RULE_RU_RU",
+                &[
+                    "Пришла Мария Фарвенталь.",
+                    "Фарвенталь Голубев вышел.",
+                    "Мы посетили Meridian Press вчера.",
+                    "Здесь есть поддержка QRS и OpenMeridian.",
+                ],
+                &[
+                    ("🙂 Мария Фарвенталь написала Фарвенталь.", "Фарвенталь"),
+                    ("К нам пришёл Александр Пушкн.", "Пушкн"),
+                    ("Вот Фарвенталь.", "Фарвенталь"),
+                    ("Пришла Анна. Фарвенталь ждёт.", "Фарвенталь"),
+                    ("Инженер выбрал Meridian.", "Meridian"),
+                    ("Мы проверили Openmeridian.", "Openmeridian"),
+                    ("QRS.", "QRS"),
+                ],
+            )
+        } else {
+            (
+                "MORFOLOGIK_RULE_EN_US",
+                &[
+                    "Meet Elena Calenbrook.",
+                    "Norvandar Smith arrived.",
+                    "The moss-covered wall fell.",
+                    "They found a glass‑coated panel.",
+                    "We need a water-saving device.",
+                ],
+                &[
+                    ("🙂 George Calenbrook wrote Calenbrook.", "Calenbrook"),
+                    ("Elena Smiith arrived.", "Smiith"),
+                    ("The Calenbrook vanished.", "Calenbrook"),
+                    ("I met Elena. Calenbrook spoke.", "Calenbrook"),
+                    ("The moss-coverred wall fell.", "moss-coverred"),
+                    ("We painted a copper-bucket lid.", "copper-bucket"),
+                    ("The moss-covered.", "moss-covered"),
+                    ("A water-saving. Device.", "water-saving"),
+                    ("A raain-soaked garden.", "raain-soaked"),
+                    ("A swiftly-painted wall.", "swiftly-painted"),
+                ],
+            )
+        };
+        for &text in clean {
+            let hits = engine
+                .check(text, &HashSet::new(), &HashSet::new())
+                .unwrap();
+            assert!(hits.iter().all(|m| m.rule.id != id), "{text}: {hits:?}");
+        }
+        for &(text, marked) in errors {
+            let hits = engine
+                .check(text, &HashSet::new(), &HashSet::new())
+                .unwrap();
+            let spans: Vec<_> = hits
+                .iter()
+                .filter(|m| m.rule.id == id)
+                .map(|m| (m.offset, m.length))
+                .collect();
+            let (prefix, _) = text.rsplit_once(marked).unwrap();
+            assert_eq!(
+                spans,
+                [(prefix.encode_utf16().count(), marked.encode_utf16().count())],
+                "{text}: {hits:?}"
+            );
+        }
+        let (text, marked) = errors[0];
+        for (disabled, personal) in [
+            (HashSet::new(), HashSet::from([marked.to_lowercase()])),
+            (HashSet::from([id]), HashSet::new()),
+        ] {
+            let hits = engine.check(text, &disabled, &personal).unwrap();
+            assert!(hits.iter().all(|m| m.rule.id != id), "{text}: {hits:?}");
+        }
+    }
+}
+
+#[test]
 fn productive_compounds_require_a_compatible_construction_not_two_dictionary_hits() {
     let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let root = Path::new(&root);

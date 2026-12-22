@@ -100,6 +100,18 @@ def test(partial, independent=False):
             return
         request(0, "/v2/check", 413, {"language": "en-US", "text": "🙂" * 10001})
         request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "enabledOnly": "true"})
+        request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "level": "unknown"})
+        for locale, text, optional in [
+            ("ru-RU", "Ответ: необычный.", "missing_noun_at_end"),
+            ("en-US", "It is 42km away.", "UNIT_SPACE"),
+        ]:
+            def ids(**params):
+                data = {"language": locale, "text": text, **params}
+                return {m["rule"]["id"] for m in request(0, "/v2/check", data=data)["matches"]}
+            assert optional in ids(level="picky")
+            assert optional not in ids(level="default")
+            assert optional not in ids()
+            assert optional not in ids(level="picky", disabledRules=optional)
         request(0, "/v2/check", 400, {"language": "en-US", "text": "Hi", "yo": "consistent"})
         yo = {"language": "ru-RU", "text": "Вот елка.", "yo": "consistent"}
         assert any(m["rule"]["id"] == "MissingYO" for m in request(0, "/v2/check", data=yo)["matches"])

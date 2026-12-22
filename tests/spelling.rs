@@ -2,6 +2,80 @@ use languagerule::{Language, Speller};
 use std::{collections::HashSet, path::Path};
 
 #[test]
+fn restoring_an_interior_letter_does_not_displace_other_typo_classes() {
+    let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let s = Speller::load(Path::new(&root), Language::Russian).unwrap();
+    // Synthetic words, not external evaluation data. Visit all interior
+    // deletions, plus a deterministic swap, duplication and substitution
+    // per word. A typo that is itself a dictionary word is not a misspelling.
+    let words = "дорога трава время форма столик ручка книга деревня история письмо школа телефон
+    человек утром когда думать сегодня завтра комната слово место правда деньги ответ кофейник
+    туристка бумага работа семья линия встреча дорога приём магазин традиция речь Москва
+    ветка окно костёр новый светлый дождь свет снег погода улыбка мышка дневник фотография
+    самый первый другой весёлый зелёный окно большой полный маленький хороший лёгкий сладкий родной
+    звонить сидеть лежать выйти найти делать написать увидеть пришёл пришла можем любит знаешь
+    считать работает стояли читать хотели считаю конечно впереди никогда сейчас просто действительно
+    ещё дальше всегда тоже верно снова только значит можно сердце руки дерево взгляд ребёнок
+    учёный ёлка учёба земля воздух свобода время лодка песня жизнь встреча праздник наука
+    октябрь потом город было закон люди правительство история любовь часть снова каждый нужно
+    школа светлая книги улице голову море работе друзья будут слова ветра ночью умный маленькая
+    большой здании театр важный скорее ворота родители заметил рассказал пример наконец";
+    let substitutions: Vec<_> = "аминорстпекл".chars().collect();
+    let mut scores = [[0usize; 4]; 4];
+    let mut seen = HashSet::new();
+    for (n, word) in words.split_whitespace().enumerate() {
+        if !seen.insert(word) {
+            continue;
+        }
+        assert!(s.accepts(word), "{word}");
+        let orig: Vec<_> = word.chars().collect();
+        let position = 1 + ((n * 17 + 5) % (orig.len() - 2));
+        for (op, score) in scores.iter_mut().enumerate() {
+            for i in 1..orig.len() - 1 {
+                if op != 0 && i != position {
+                    continue;
+                }
+                let mut v = orig.clone();
+                match op {
+                    0 => {
+                        v.remove(i);
+                    }
+                    1 => v.swap(i, i + 1),
+                    2 => v.insert(i, orig[i]),
+                    _ => v[i] = substitutions[(i + n) % substitutions.len()],
+                }
+                let typo = String::from_iter(v);
+                if s.accepts(&typo) {
+                    continue;
+                }
+                let options = s.replacements(&typo);
+                let rank = options.iter().position(|candidate| candidate == word);
+                score[0] += 1;
+                score[1] += usize::from(rank == Some(0));
+                score[2] += usize::from(rank.is_some_and(|i| i < 3));
+                score[3] += usize::from(rank.is_some());
+            }
+        }
+    }
+    // Attempts, top-1, top-3, anywhere. Before prioritising internal omissions:
+    // [525, 324, 458, 523]; keep the other three pre-change floors intact.
+    let floors = [
+        [525, 406, 475, 523],
+        [141, 137, 141, 141],
+        [144, 142, 144, 144],
+        [123, 99, 115, 123],
+    ];
+    for (actual, floor) in scores.iter().zip(floors) {
+        assert_eq!(actual[0], floor[0], "{scores:?}");
+        assert!(
+            actual.iter().zip(floor).all(|(&n, min)| n >= min),
+            "{scores:?}"
+        );
+    }
+    println!("Russian typo profiles (attempts, top-1, top-3, any): {scores:?}");
+}
+
+#[test]
 fn suggestions_are_dictionary_words_in_both_encodings() {
     let root = std::env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     for (lang, word, typo, extra, only) in [
@@ -44,6 +118,14 @@ fn frequent_neighbors_do_not_hide_strong_edit_evidence() {
                 ("остановилса", "остановился"),
                 ("развернулса", "развернулся"),
                 ("кнгиу", "книгу"),
+                ("телфон", "телефон"),
+                ("ДЕНГИ", "ДЕНЬГИ"),
+                ("Слво", "Слово"),
+                ("ребнок", "ребёнок"),
+                ("зелный", "зелёный"),
+                ("костр", "костёр"),
+                ("учёа", "учёба"),
+                ("руик", "руки"),
                 ("врядли", "вряд ли"),
                 ("малако", "молоко"),
             ][..],

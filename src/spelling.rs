@@ -113,6 +113,12 @@ impl Speller {
                 && self.frequency(&lower).is_some())
     }
 
+    fn in_graph(&self, graph: &Fsa, word: &str) -> bool {
+        self.lang
+            .encode(word)
+            .is_some_and(|k| !graph.suffixes(&k, b'+').is_empty())
+    }
+
     // A valid unaccented word can be a different lexeme ("мел"/"мёл").
     // Only suggest a single, dictionary-confirmed change. Do not fold
     // existing ё to е, and never invent an accent on an unknown name.
@@ -121,11 +127,7 @@ impl Speller {
         if !word.contains(['е', 'Е']) || word.chars().count() > 128 || !self.accepts(word) {
             return None;
         }
-        let present = |s: &str| {
-            self.lang
-                .encode(s)
-                .is_some_and(|k| !strict.suffixes(&k, b'+').is_empty())
-        };
+        let present = |s: &str| self.in_graph(strict, s);
         if present(word) || present(&word.to_lowercase()) || self.allowed.contains(word) {
             return None;
         }
@@ -274,6 +276,9 @@ impl Speller {
         }
         let mut sorted: Vec<_> = search.found.into_iter().collect();
         sorted.sort_by(|(a, x), (b, y)| x.cmp(y).then(a.cmp(b)));
+        if self.lang == Language::Russian && key.len() >= 4 {
+            self.prefer_omission(&lower, &mut sorted);
+        }
         let uppercase = word == word.to_uppercase();
         let capitalized = word.starts_with(char::is_uppercase);
         let mut seen = HashSet::new();
@@ -299,6 +304,68 @@ impl Speller {
             })
             .take(20)
             .collect()
+    }
+
+    // A missing interior letter leaves both boundaries intact. A suffix
+    // completion is much less specific in an inflected language. Consider
+    // only existing distance-one words, never another search or a split.
+    fn prefer_omission(&self, key: &str, sorted: &mut [(String, Rank)]) {
+        let Some((leader, (1, hint, cost))) = sorted.first() else {
+            return;
+        };
+        if leader.contains(' ') || !key.chars().all(|c| matches!(c, 'а'..='я' | 'ё')) {
+            return;
+        }
+        let size = key.chars().count() + 1;
+        let Some(index) = sorted.iter().position(|(s, (d, h, _))| {
+            *d == 1
+                && *h == Hint::Other
+                && s.chars().count() == size
+                && s.chars().next() == key.chars().next()
+                && s.chars().next_back() == key.chars().next_back()
+        }) else {
+            return;
+        };
+        let (form, (_, _, candidate_cost)) = &sorted[index];
+
+        // Costs are inverted dictionary frequency buckets. Give insertion
+        // one bucket over an ordinary edit. Keep structural evidence (e.g.
+        // a swap) unless the leader is in the floor bucket and the intended
+        // word is at least ten buckets higher. Never demote ё.
+        if leader.contains('ё') && !form.contains('ё')
+            || *hint != Hint::Other
+                && (*cost != 255 - b'A' || candidate_cost.saturating_add(10) > *cost)
+            || sorted[..index]
+                .iter()
+                .any(|(_, (_, _, c))| *candidate_cost > c.saturating_add(1))
+        {
+            return;
+        }
+        let choice = self
+            .inserted_yo(key, form)
+            .and_then(|accented| sorted.iter().position(|(s, _)| s == &accented))
+            .unwrap_or(index);
+        sorted[..=choice].rotate_right(1);
+    }
+
+    // If the inserted letter itself is е and its spelling is only
+    // licensed in lenient mode, prefer an independently attested ё
+    // variant. Never change an е already typed, or a valid homograph.
+    fn inserted_yo(&self, key: &str, form: &str) -> Option<String> {
+        let strict = self.strict_yo.as_ref()?;
+        let ((offset, _), 'е') = key
+            .char_indices()
+            .zip(form.chars())
+            .find(|((_, a), b)| a != b)?
+        else {
+            return None;
+        };
+        if self.allowed.contains(form) || self.in_graph(strict, form) {
+            return None;
+        }
+        let mut accented = form.to_owned();
+        accented.replace_range(offset..offset + 'е'.len_utf8(), "ё");
+        self.in_graph(strict, &accented).then_some(accented)
     }
 }
 
@@ -345,6 +412,8 @@ fn hint(lang: Language, key: &[u8], form: &[u8]) -> Hint {
     Hint::Other
 }
 
+type Rank = (u8, Hint, u8);
+
 struct Search<'a> {
     speller: &'a Speller,
     key: &'a [u8],
@@ -352,7 +421,7 @@ struct Search<'a> {
     budget: usize,
     limit: u8,
     path: Vec<u8>,
-    found: HashMap<String, (u8, Hint, u8)>,
+    found: HashMap<String, Rank>,
 }
 
 impl Search<'_> {

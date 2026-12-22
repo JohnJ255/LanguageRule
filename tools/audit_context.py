@@ -27,7 +27,7 @@ def check_floor(report):
     _, count, examples = REFERENCE[code]
     total, aligned, real, combined, seeded, unchanged = {
         "ru": (8, 8, 8, 8, 8, 0),
-        "en": (463, 459, 398, 402, 419, 1290),
+        "en": (463, 459, 416, 420, 424, 1291),
     }[code]
     positive = report["ambiguous"]
     negative = report["untouched"]

@@ -1066,12 +1066,36 @@ fn temporal_clause(head: &Token, tail: &[Token]) -> bool {
             }))
 }
 
+// Two finite predicates in the temporal pair "едва ... как ...".
+// A bare comparison or an adverbial "как только" is not the second clause.
+fn successive_events(left: &[Token], tail: &[Token]) -> bool {
+    let [intro, subject, past] = left else {
+        return false;
+    };
+    intro.lower == "едва"
+        && (subject.has("NN:") || subject.has("PNN:"))
+        && subject.readings.iter().any(|r| r.pos.contains(":Nom"))
+        && past.has("VB:Past:")
+        && !tail.first().is_some_and(|t| {
+            matches!(
+                t.lower.as_str(),
+                "будто" | "раз" | "только" | "всегда" | "обычно"
+            )
+        })
+        && tail
+            .iter()
+            .take(5)
+            .take_while(|t| t.raw.starts_with(char::is_alphabetic))
+            .any(|t| t.has("VB:Past:") && !t.has("NN:"))
+}
+
 pub(super) fn needs_comma(left: &[Token], right: &[Token]) -> bool {
     let (Some(head), [conj, tail @ ..]) = (left.last(), right) else {
         return false;
     };
     match conj.lower.as_str() {
         "чтобы" | "чтоб" => return purpose(left, tail),
+        "как" if successive_events(left, tail) => return true,
         "как" => {}
         "что" | "почему" | "отчего" | "где" | "куда" | "откуда" | "зачем" | "когда" =>
             {}

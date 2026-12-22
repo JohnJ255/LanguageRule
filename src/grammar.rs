@@ -969,6 +969,7 @@ fn render(
 
 struct Rule {
     id: String,
+    picky: bool,
     category: String,
     name: String,
     pattern: Pattern,
@@ -1112,6 +1113,12 @@ impl Rule {
         }
         Ok(Self {
             id: id.into(),
+            // A group ID may include both regular and optional rows.
+            // Filtering by ID after matching could mask a regular repair.
+            picky: n.ancestors().any(|e| {
+                e.attribute("tags")
+                    .is_some_and(|tags| tags.split([',', ' ']).any(|tag| tag.trim() == "picky"))
+            }),
             category: category.attribute("id").unwrap_or_default().into(),
             name: category.attribute("name").unwrap_or_default().into(),
             pattern,
@@ -1418,6 +1425,7 @@ impl Grammar {
         tokens: &[Token],
         speller: &Speller,
         lex: &Lexicon,
+        level: crate::CheckLevel,
         disabled: &HashSet<&str>,
         personal: &HashSet<String>,
         out: &mut Vec<Finding>,
@@ -1431,7 +1439,9 @@ impl Grammar {
             starts.entry(&t.lower).or_default().push(i);
         }
         for rule in &self.rules {
-            if disabled.contains(rule.id.as_str()) {
+            if (rule.picky && level == crate::CheckLevel::Default)
+                || disabled.contains(rule.id.as_str())
+            {
                 continue;
             }
             if let Some((regex, mark)) = &rule.text_pattern {

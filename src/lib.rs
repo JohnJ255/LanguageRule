@@ -68,7 +68,7 @@ mod phrases;
 pub use packs::{Pack, Packs};
 mod spelling;
 mod tokens;
-pub use checker::{Category, Checker, Finding, Match, Replacement, Rule, YoPolicy};
+pub use checker::{Category, CheckLevel, Checker, Finding, Match, Replacement, Rule, YoPolicy};
 pub use grammar::disambiguation::Rules as ContextRules;
 pub use grammar::{Coverage, Grammar};
 pub use morphology::{valid_word, Forms, Language, Lexicon, Reading};

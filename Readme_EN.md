@@ -133,6 +133,12 @@ no spaces), `enabledOnly=false`, and for Russian `yo=optional` or
 `yo=consistent`. Disabling `MissingYO` takes precedence. Use short codes
 for the two lexicon endpoints.
 
+HTTP now defaults to `level=default`. It excludes optional XML rows tagged
+`picky` before overlap resolution. Use `level=picky` for the previous full
+profile. Both respect disabled rules. The Rust library's `Checker::check`
+and `check_with_yo` retain the full profile for compatibility. Use
+`check_with_options` with `CheckLevel::Default` to match ordinary HTTP.
+
 A match includes `offset` and `length` in UTF-16, `message`, `rule.id`,
 `rule.category` and `replacements` with a `value` per suggestion. In JavaScript,
 use `text.slice(offset, offset + length)` on the original text. Suggestions
@@ -183,6 +189,7 @@ python3 -B tests/prose.py --corpus frontier --min-fixes 30 --min-first 29 --requ
 python3 -B tests/prose.py --corpus bridge --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus crossing --require-clean --min-fixes 32 --min-first 31 --details
 python3 -B tests/prose.py --corpus sieve --require-clean --min-fixes 40 --min-first 39 --details
+python3 -B tests/prose.py --corpus contrast --min-fixes 11 --min-first 11 --max-alerts 1 --details
 docker run --rm --network=none proof-local:6.8 --coverage
 ```
 
@@ -193,10 +200,13 @@ synthetic regression and transfer tests, not a measure of accuracy on
 arbitrary prose. The first eleven regression sets yielded 592 full repairs out of
 592, with five diagnostics on the corrected texts. On `sieve`, now also a
 regression set, the checker restored 80 of 80 sentences, 79 with the first suggestion,
-with no diagnostics on the corrected texts. The default packs use 15 original
+with no diagnostics on the corrected texts. On `contrast` it restored 23 of
+24 sentences, 22 with the first suggestion. One English surname still
+triggered a false alarm. The default packs use 15 original
 Russian and 12 English context rules. The separate audit of external XML does not install
 those rules. See the [context rule format](languages/Readme_EN.md),
-[external spelling and text restoration results](docs/external.md) and
+[new external samples, human edits and control alerts](docs/precision.md),
+[first external spelling and text restoration results](docs/external.md) and
 [methodology](docs/quality-method.md) (Russian), and
 [benchmarks](BENCHMARKS.md) for historical measurements.
 

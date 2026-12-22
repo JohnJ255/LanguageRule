@@ -13,6 +13,36 @@ fn russian_context_requires_evidence_on_both_sides_of_an_ambiguous_form() {
     let whose = "LR_RU_WHOSE_PARTICLE";
     let possessive = "LR_FALLBACK_RU_POSSESSIVE";
     let comma = "LR_RU_CLAUSE_COMMA";
+    for text in [
+        "Едва она вернулась как раздался звонок.",
+        "Едва я проснулся как за окном загремел гром.",
+    ] {
+        let hits = ru
+            .check_with_options(
+                text,
+                &HashSet::new(),
+                &HashSet::new(),
+                Default::default(),
+                languagerule::CheckLevel::Default,
+            )
+            .unwrap();
+        assert!(
+            hits.iter()
+                .any(|m| m.rule.id == comma && m.replacements[0].value == ", как"),
+            "{text}: {hits:?}"
+        );
+    }
+    for text in [
+        "Едва он заснул, как погас свет.",
+        "Едва я дышал как прежде.",
+        "Едва она вошла как будто во сне.",
+        "Он уснул как убитый.",
+    ] {
+        assert!(
+            !run(text, HashSet::new()).iter().any(|m| m.rule.id == comma),
+            "{text}"
+        );
+    }
     let direction = "LR_RU_TURN_DIRECTION";
     let certainty = "LR_RU_CERTAINTY";
     let gender = "Unify_Adj_NN_gender";

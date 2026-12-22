@@ -131,6 +131,7 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | `tests/bridge.tsv` | Восьмая выборка: 64 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | По 12 родственных конструкций и 20 других пар на язык. Без внешних примеров или рукописей |
 | `tests/crossing.tsv` | Девятая выборка: 64 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | По 12 родственных конструкций и 20 других пар на язык. Без внешних примеров или рукописей |
 | `tests/sieve.tsv` | Десятая выборка: 80 собственных синтетических пар LanguageRule, LGPL-2.1-or-later | На каждый язык 12 близких и 28 других конструкций; без внешних данных, не независимая человеческая разметка |
+| `tests/contrast.tsv` | 24 собственные синтетические пары LanguageRule, LGPL-2.1-or-later | Придуманы отдельно от разработки правил, по 12 на язык. Имена, дефис, сокращения и диалоги. Не человеческая разметка и не примеры внешнего корпуса |
 | `tests/compare_edits.py`, дополнительные регрессии и измерения | Собственный код, разметка и примеры LanguageRule, LGPL-2.1-or-later | Формат локальной оценки и источники методики описаны в [руководстве](docs/quality-method.md). Чужие датасеты, ответы серверов и код сторонних оценщиков не включены |
 | `tests/homographs.rs` и контекстные регрессии | Собственные синтетические предложения, LGPL-2.1-or-later | Сопоставлены разные леммы или теги одной словоформы; нет внешнего корпуса |
 | Измерения воспроизведения | Чтение примеров непосредственно из внешних XML 6.8 | В отчётах только метрики и идентификаторы, сами предложения не поставляются |
@@ -174,7 +175,33 @@ memory. No endorsement by dataset authors is implied.
   [license and full citations](https://huggingface.co/datasets/facebook/flores),
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
   Public archive SHA-256 `b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6`,
-  `devtest` only (`rus_Cyrl`, `eng_Latn` and source article metadata).
+  `devtest` for the first evaluation and `dev` for the second
+  (`rus_Cyrl`, `eng_Latn` and source article metadata).
+* Russian corrections: [RLC-Test](https://github.com/Russian-Learner-Corpus/rlc-annotated/tree/c84fb2de7db3668c59cd8cda7f79642bc59d9ac3),
+  © 2023 Russian-Learner-Corpus, [repository MIT license](https://github.com/Russian-Learner-Corpus/rlc-annotated/blob/c84fb2de7db3668c59cd8cda7f79642bc59d9ac3/LICENSE).
+  The authors describe the [open annotated datasets](https://aclanthology.org/2024.lrec-main.1241/).
+  Only `rlc_test.csv` (SHA-256 `e4b62126633bb99be364e74321657c94c2c04c5996e5f5d4895df0a1a1746f25`),
+  not the learner documents, metadata or RULEC-GEC. We do not infer a
+  separate right to republish individual authors' texts from a software license.
+* English corrections: Roman Kovalchuk, Mariana Romanyshyn, Petro Ivaniuk,
+  [WikiEdits-MultiGEC](https://huggingface.co/datasets/lang-uk/WikiEdits-MultiGEC/tree/e97c87e8caa49c12999cdf498252406a2115eae2),
+  [dataset card](https://huggingface.co/datasets/lang-uk/WikiEdits-MultiGEC) lists MIT.
+  Wikipedia contributors' underlying text remains subject to
+  [Wikimedia terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use)
+  and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+  not just MIT. Main Parquet SHA-256 `eddfa760c48d4c248709a6e7e842eb87d1fee426956c50baf4c56912be10029b`.
+  We test English edits only. No redistribution; for any future reuse,
+  recover page histories and author credits and review third-party rights.
+* Optional local Parquet reader: [DuckDB Python 1.4.4](https://pypi.org/project/duckdb/1.4.4/),
+  © 2018–2025 Stichting DuckDB Foundation, [MIT](https://github.com/duckdb/duckdb/blob/v1.4.4/LICENSE).
+  The linux/amd64 CPython 3.13 wheel is hash-pinned in the separate
+  `evaluation-reader` stage on python:3.13-slim-trixie. No runtime, crate or
+  regular CI dependency. Do not publish this image. Audit bundled components
+  and include applicable copyright and permission notices before redistribution.
+
+The [second test](tests/natural.py) selects short pairs and prints
+[aggregate results](docs/precision.md), not source records. Local statistical
+evaluation only. Do not use it for private or otherwise restricted material.
 
 If sharing data separately, retain credit, source and license links, notices
 and identify modifications; adaptations of BY-SA material must stay under

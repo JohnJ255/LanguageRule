@@ -1,7 +1,7 @@
 """Opt-in, text-free report on external spelling pairs and FLORES-200.
 
 See docs/external.md for credits, licences, fixed sampling and limitations.
-No corpora on disk. Only the three public downloads use HTTPS; the two
+No corpora on disk. Only the public downloads use HTTPS; the two or three
 checkers must already be listening on distinct IPv4 loopback ports.
 """
 import argparse
@@ -70,14 +70,15 @@ def words(lang, data, limit=240):
     raise ValueError("too few distinct spelling pairs")
 
 
-def passages(blob, lang):
+def passages(blob, lang, split="devtest"):
+    expected = {"devtest": 1012, "dev": 997}[split]
     code = {"ru": "rus_Cyrl", "en": "eng_Latn"}[lang]
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as archive:
         def lines(name):
             return archive.extractfile("./flores200_dataset/" + name).read().decode().splitlines()
-        meta = lines("metadata_devtest.tsv")
-        texts = lines("devtest/" + code + ".devtest")
-    if len(meta) != 1013 or len(texts) != 1012 or not meta[0].startswith("URL\t"):
+        meta = lines("metadata_" + split + ".tsv")
+        texts = lines(split + "/" + code + "." + split)
+    if len(meta) != expected + 1 or len(texts) != expected or not meta[0].startswith("URL\t"):
         raise ValueError("unexpected FLORES structure")
     return [(row.split("\t")[0].split("#")[0], text) for row, text in zip(meta[1:], texts)]
 
@@ -114,17 +115,52 @@ def corrupt(lang, rows, limit=240):
     raise ValueError("too few distinct sentences")
 
 
-def measure(rows, check):
+TASKS = ("ru-spelling", "ru-injected", "en-spelling", "en-injected")
+
+
+def inputs(tasks):
+    """A source outage must not silently turn a full report into a partial one."""
+    names = {task[:2] if task.endswith("-spelling") else "flores" for task in tasks}
+    return {name: download(name) for name in SOURCES if name in names}
+
+
+def sample(task, files, fresh):
+    if task not in TASKS:
+        raise ValueError("unknown task")
+    lang, kind = task.split("-")
+    # The entire first half is excluded (both sides) by the greedy
+    # uniqueness check in words(). Do not skip only the original typos.
+    if kind == "spelling":
+        return list(words(lang, files[lang], 480))[240:] if fresh else words(lang, files[lang])
+    if not fresh:
+        return corrupt(lang, passages(files["flores"], lang))
+    articles, texts = set(), set()
+    for code in ("ru", "en"):
+        for doc, text in passages(files["flores"], code):
+            articles.add(doc)
+            texts.add(text)
+    fresh_rows = [(doc, t) for doc, t in passages(files["flores"], lang, "dev")
+                  if doc not in articles and t not in texts]
+    return corrupt(lang, fresh_rows)
+
+
+def measure(rows, check, baseline=None):
     docs = {}
+    removed = added = 0
     for n, (doc, kind, prefix, bad, good, suffix) in enumerate(rows):
-        counts = docs.setdefault(doc, (Counter(), Counter()))
+        counts = docs.setdefault(doc, (Counter(), Counter(), Counter()))
         text, target = prefix + bad + suffix, prefix + good + suffix
         edit = [(len(prefix), len(prefix + bad), [good])]
-        for ref in ((True, False) if n % 2 == 0 else (False, True)):
-            c = counts[0 if ref else 1]
+        order = [0, 1] if n % 2 == 0 else [1, 0]
+        if baseline is not None:
+            order.insert(n % 3, 2)
+        alerts = {}
+        for index in order:
+            c = counts[index]
             try:
-                hits = signature(text, check(text, ref))
-                controls = signature(target, check(target, ref))
+                hits = signature(text, baseline(text) if index == 2 else check(text, index == 0))
+                controls = signature(target, baseline(target) if index == 2 else check(target, index == 0))
+                alerts[index] = bool(controls)
                 source, goal = utf16(text), utf16(target)
                 fixed = any(source[:2*p] + utf16(v) + source[2*(p+n):] == goal
                             for _, p, n, options, *_ in hits for v in options)
@@ -134,25 +170,50 @@ def measure(rows, check):
                 c.update({"any": fixed, kind + "_first": error["tp"], kind + "_n": 1})
             except Exception:
                 raise ValueError(f"missing or malformed result for pair {n+1}") from None
-    return summary(list(docs.values()))
+        if baseline is not None:
+            removed += alerts[2] and not alerts[1]
+            added += alerts[1] and not alerts[2]
+    result = summary([row[:2] for row in docs.values()])
+    if baseline is not None:
+        delta = summary([(old, current) for _, current, old in docs.values()])
+        result.update(baseline=delta["lt"], paired_vs_baseline=delta["paired_95"],
+                      cleared_controls=removed, newly_alerted_controls=added)
+    return result
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def endpoints(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--download", action="store_true", required=True)
     parser.add_argument("--reference-port", type=int, required=True)
     parser.add_argument("--candidate-port", type=int, required=True)
+    parser.add_argument("--baseline-port", type=int, help="optional previous LanguageRule build")
+    return parser
+
+
+def local_checks(lang, args):
+    ports = [args.reference_port, args.candidate_port]
+    baseline = None
+    if args.baseline_port is not None:
+        ports.append(args.baseline_port)
+        def baseline(text):
+            return request(args.baseline_port, lang, text, False)
+    if len(set(ports)) != len(ports) or not all(1 <= p <= 65535 for p in ports):
+        raise ValueError("use distinct loopback ports")
+    return (lambda text, ref: request(ports[0 if ref else 1], lang, text, ref)), baseline
+
+
+if __name__ == "__main__":
+    parser = endpoints(__doc__)
+    parser.add_argument("--fresh", action="store_true",
+                        help="next disjoint word pairs and FLORES dev articles, not devtest")
+    parser.add_argument("--only", action="append", choices=TASKS,
+                        help="explicitly restrict tasks (repeatable); by default require all four")
     args = parser.parse_args()
-    ports = (args.reference_port, args.candidate_port)
-    if ports[0] == ports[1] or not all(1 <= p <= 65535 for p in ports):
-        parser.error("use two distinct loopback ports")
-    files = {name: download(name) for name in SOURCES}
+    checks = {lang: local_checks(lang, args) for lang in ("ru", "en")}
+    tasks = dict.fromkeys(args.only or TASKS)
+    files = inputs(tasks)
     result = {}
-    for lang in ("ru", "en"):
-        def check(text, ref):
-            return request(ports[0 if ref else 1], lang, text, ref)
-        result[lang] = {
-            "spelling": measure(words(lang, files[lang]), check),
-            "injected": measure(corrupt(lang, passages(files["flores"], lang)), check),
-        }
+    for task in tasks:
+        lang, kind = task.split("-")
+        result.setdefault(lang, {})[kind] = measure(sample(task, files, args.fresh), *checks[lang])
     print(json.dumps(result, sort_keys=True, allow_nan=False))

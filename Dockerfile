@@ -1,4 +1,11 @@
 ARG DATA=imported
+# Optional offline Parquet reader for tests/natural.py only. Not an
+# ancestor of the application, build, test or data stages (linux/amd64).
+FROM python:3.13-slim-trixie AS evaluation-reader
+RUN python -m pip install --no-cache-dir --disable-pip-version-check --no-deps --only-binary=:all: \
+    "duckdb @ https://files.pythonhosted.org/packages/53/32/256df3dbaa198c58539ad94f9a41e98c2c8ff23f126b8f5f52c7dcd0a738/duckdb-1.4.4-cp313-cp313-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl#sha256=7df7351328ffb812a4a289732f500d621e7de9942a3a2c9b6d4afcf4c0e72526"
+USER 65534:65534
+
 FROM python:3.13-slim-trixie AS imported
 COPY tools/import_resources.py /import_resources.py
 RUN python /import_resources.py /data

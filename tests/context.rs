@@ -2,6 +2,130 @@ use languagerule::{tokenize, Language, Lexicon, Packs};
 use std::{env, path::Path};
 
 #[test]
+fn english_heads_respect_partitives_quantities_and_prepositional_modifiers() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in ["We counted all five.", "She kept all 6 notes."] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[2].readings.iter().any(|r| r.pos == "DT"), "{ts:?}");
+        assert!(ts[2].readings.iter().all(|r| r.pos != "PRP"));
+        assert!(ts[2].original_readings().iter().any(|r| r.pos == "PRP"));
+    }
+    let ts = tokenize(&lex, "They all returned.");
+    assert!(ts[1].readings.iter().any(|r| r.pos == "PRP"));
+    let ts = tokenize(&lex, "The tallest of the young trees in Norway is here.");
+    assert!(ts[1].chunks.contains(&"E-NP-singular"), "{ts:?}");
+    assert!(ts[1].readings.iter().any(|r| r.pos == "JJS"));
+    assert!(ts[5].chunks.contains(&"E-NP-plural"));
+    for text in ["The tallest tree fell.", "The tallest of\n\nthe trees."] {
+        let ts = tokenize(&lex, text);
+        assert!(!ts[1].chunks.contains(&"E-NP-singular"), "{ts:?}");
+    }
+    let ts = tokenize(&lex, "Wildlife in Italian parks.");
+    assert!(ts[1].chunks.contains(&"B-PP"), "{ts:?}");
+    assert!(ts[2].chunks.contains(&"B-NP-plural"), "{ts:?}");
+    assert!(ts[3].chunks.contains(&"E-NP-plural"));
+    let ts = tokenize(&lex, "The students in Rome works here.");
+    assert!(ts[4].chunks.contains(&"B-VP"), "{ts:?}");
+}
+
+#[test]
+fn english_object_and_auxiliary_readings_stay_distinct_before_context_rules() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in [
+        "They went to Julia’s garage.",
+        "That was Julia's old bicycle.",
+    ] {
+        let ts = tokenize(&lex, text);
+        let suffix = ts.iter().find(|w| w.lower == "'s").unwrap();
+        assert!(suffix.readings.iter().all(|r| r.pos == "POS"), "{ts:?}");
+        assert!(suffix.original_readings().iter().any(|r| r.lemma == "have"));
+    }
+    for text in [
+        "By noon Julia’s seen it.",
+        "I think Julia's in town.",
+        "By the river, Julia’s right.",
+    ] {
+        let ts = tokenize(&lex, text);
+        let suffix = ts.iter().find(|w| w.lower == "'s").unwrap();
+        assert!(suffix.readings.iter().any(|r| r.pos == "VBZ"), "{ts:?}");
+    }
+    for text in [
+        "Could we please start now?",
+        "They might as well start now.",
+    ] {
+        let ts = tokenize(&lex, text);
+        let start = ts.iter().position(|t| t.lower == "start").unwrap();
+        assert!(
+            ts[start - 1].readings.iter().any(|r| r.pos == "RB"),
+            "{ts:?}"
+        );
+        assert!(ts[start].chunks.contains(&"I-VP"), "{ts:?}");
+    }
+    let ts = tokenize(&lex, "You please everyone.");
+    assert!(ts[1].readings.iter().all(|r| r.pos.starts_with("VB")));
+    let ts = tokenize(&lex, "Would you please explained this?");
+    assert!(
+        ts[2].readings.iter().all(|r| r.pos.starts_with("VB")),
+        "{ts:?}"
+    );
+    assert!(ts[3].chunks.contains(&"I-VP"), "{ts:?}");
+    for text in [
+        "Think of one's borrowed tools.",
+        "They care for one’s restored books.",
+    ] {
+        let ts = tokenize(&lex, text);
+        let i = ts.iter().position(|t| t.lower == "'s").unwrap();
+        assert!(ts[i].readings.iter().all(|r| r.pos == "POS"), "{ts:?}");
+        let modifier = &ts[i + 1];
+        assert!(modifier.original_readings().iter().any(|r| r.pos == "VBD"));
+        assert!(modifier.readings.iter().any(|r| r.pos == "VBN"));
+        assert!(!modifier.readings.iter().any(|r| r.pos == "VBD"));
+    }
+    let ts = tokenize(&lex, "They arranged it bit by bit.");
+    assert!(ts[3].readings.iter().any(|r| r.pos == "NN"), "{ts:?}");
+    let ts = tokenize(&lex, "She asked what each earns will cover.");
+    assert!(ts[4].readings.iter().any(|r| r.pos == "VBZ"), "{ts:?}");
+    let ts = tokenize(&lex, "Choose X or Y.");
+    assert!(ts[2].readings.iter().any(|r| r.pos == "CC"));
+}
+
+#[test]
+fn english_quote_candidates_are_private_to_an_explicit_context_pass() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    let mut ts = tokenize(&lex, "Say \"hello\" near the 9\" monitor.");
+    let quotes: Vec<_> = ts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| (t.raw == "\"").then_some(i))
+        .collect();
+    assert_eq!(quotes.len(), 3);
+    let plain = ts[quotes[0]].readings.clone();
+    assert!(plain.iter().any(|r| r.pos == "PCT"));
+    assert!(plain.iter().all(|r| !matches!(r.pos.as_str(), "''" | "``")));
+    let context = languagerule::ContextRules::parse(
+        r#"<rules>
+       <rule id="open"><pattern><marker><token postag="``"/></marker><token>hello</token></pattern>
+        <disambig postag="``"/></rule>
+       <rule id="close"><pattern><token>hello</token><marker><token postag="''"/></marker></pattern>
+        <disambig postag="''"/></rule>
+    </rules>"#,
+    )
+    .unwrap();
+    context.apply(&lex, &mut ts).unwrap();
+    for (&i, role) in quotes.iter().zip(["``", "''"]) {
+        assert_eq!(ts[i].readings.len(), 1);
+        assert_eq!(ts[i].readings[0].pos, role);
+        assert_eq!(ts[i].original_readings(), plain);
+    }
+    assert_eq!(ts[quotes[2]].readings, plain);
+    context.apply(&lex, &mut ts).unwrap();
+    assert_eq!(ts[quotes[2]].readings, plain);
+}
+
+#[test]
 fn english_quantifiers_and_complements_respect_closed_groups_and_boundaries() {
     let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
