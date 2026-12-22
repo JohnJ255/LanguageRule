@@ -64,7 +64,13 @@ def reserve(rows):
 
 def human(lang):
     pool = natural.continuation(lang, 1200)
-    injected = natural.fourth_from(lang, pool)["injected"]
+    return next_edits(lang, pool, 240)
+
+
+def next_edits(lang, pool, limit, reserved=frozenset()):
+    # Even with a longer pool keep the *original* fourth split frozen.
+    # Otherwise the hash-based selection would change retroactively.
+    injected = natural.fourth_from(lang, pool[:1200])["injected"]
     # Fourth used a subset of corrected sides as the basis of injected
     # errors. Reserve the corresponding original edits AND both new texts.
     ids = {row[0] for row in injected}
@@ -73,11 +79,14 @@ def human(lang):
     for row in pool[480:]:
         sides = reserve([row])
         if row[0] not in ids and sides.isdisjoint(seen):
-            result.append(row)
+            # Replay fifth exactly before applying an extra case-folded
+            # exclusion against the first 160 English edits.
+            if len(result) < 240 or sides.isdisjoint(reserved):
+                result.append(row)
             seen.update(sides)
-            if len(result) == 240:
+            if len(result) == limit:
                 return result
-    raise ValueError("incomplete fifth split")
+    raise ValueError("incomplete disjoint human split")
 
 
 def samples(lang):
@@ -89,9 +98,12 @@ def samples(lang):
             "selection": [(n, "choice", *row) for n, code, *row in pairs("selection") if code == lang]}
 
 
-def evaluate(lang, args, samples):
+def evaluate(lang, args, samples, *, strict_baseline=False, controls=None):
     # Reuse loopback port validation and the previous build verbatim.
     default, baseline = external.local_checks(lang, args)
+    if baseline and strict_baseline:
+        def baseline(text):
+            return request(args.baseline_port, lang, text, False, word_choice=True)
     counts = Counter()
     control_ids = Counter()
 
@@ -100,7 +112,10 @@ def evaluate(lang, args, samples):
         if text in targets:
             control_ids.update(("lt" if ref else "lr", m["rule"]["id"]) for m in hits)
         if not ref:
-            counts["choice"] += sum(m["rule"]["category"]["id"] == "WORD_CHOICE" for m in hits)
+            hints = sum(m["rule"]["category"]["id"] == "WORD_CHOICE" for m in hits)
+            counts["choice"] += hints
+            if text in targets:
+                counts["choice_controls"] += hints
         return hits
 
     targets = set()
@@ -109,12 +124,14 @@ def evaluate(lang, args, samples):
         targets = {a+c+d for _, _, a, _, c, d in sample}
         control_ids.clear()
         metrics = external.measure(sample, check, baseline)
-        metrics.update(choice_messages=counts["choice"])
+        metrics.update(choice_messages=counts["choice"], choice_controls=counts["choice_controls"])
         metrics["control_ids"] = {key: Counter({rule: n for (who, rule), n in control_ids.items()
                                                if who == key}).most_common(8) for key in ("lt", "lr")}
         print("result", lang, task, json.dumps(metrics), flush=True)
     targets.clear()
-    for name, data in (("clean", CLEAN), ("names", NAMES)):
+    if controls is None:
+        controls = (("clean", CLEAN), ("names", NAMES))
+    for name, data in controls:
         counts.clear()
         for text in data[lang]:
             for key, call in (("lt", lambda t: check(t, True)), ("lr", lambda t: check(t, False)),

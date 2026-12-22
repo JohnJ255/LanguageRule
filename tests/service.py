@@ -142,6 +142,20 @@ def test(partial, independent=False):
                                             ("His jokes tried my limited patients.", "patience")]:
                     hint, = hints(wordChoice="strict", text=source)
                     assert hint["replacements"] == [{"value": replacement}]
+        # A masculine inanimate object and a partitive genitive are both
+        # grammatical. The intended noun form depends on the entire group.
+        for text in ("Это рыбный суп.", "Поешь этого рыбного супа.",
+                     "Повар разогрел густой рыбный суп.", "Повар разогрел немного рыбного супа.",
+                     "Она заказала тарелку рыбного супа."):
+            for choice in ("off", "strict"):
+                data = dict(language="ru-RU", text=text, wordChoice=choice)
+                assert not request(0, "/v2/check", data=data)["matches"], (text, choice)
+        for text, target in [("Повар разогрел густой рыбный сук.", "суп"),
+                             ("Она заказала тарелку рыбного сука.", "супа")]:
+            data = dict(language="ru-RU", text=text, wordChoice="strict")
+            hit, = request(0, "/v2/check", data=data)["matches"]
+            assert hit["rule"]["id"] == "LR_RU_WORD_CHOICE", text
+            assert hit["replacements"] == [{"value": target}], text
         # The entire development set, including abstentions. One edit, not
         # just an overlapping warning, must reproduce each intended sentence.
         import context_lab

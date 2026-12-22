@@ -177,6 +177,7 @@ def measure(rows, check, baseline=None):
     removed = added = 0
     changes = Counter(gained_first=0, lost_first=0, gained_any=0, lost_any=0,
                       fewer_control_messages=0, more_control_messages=0,
+                      removed_control_spans=0, added_control_spans=0,
                       fewer_source_extras=0, more_source_extras=0)
     for n, (doc, kind, prefix, bad, good, suffix) in enumerate(rows):
         counts = docs.setdefault(doc, (Counter(), Counter(), Counter()))
@@ -188,6 +189,7 @@ def measure(rows, check, baseline=None):
             # each type visits all six checker orders across eighteen pairs.
             order.insert((n // 3) % 3, 2)
         alerts = {}
+        spans = {}
         outcomes = {}
         for index in order:
             c = counts[index]
@@ -195,6 +197,7 @@ def measure(rows, check, baseline=None):
                 hits = signature(text, baseline(text) if index == 2 else check(text, index == 0))
                 controls = signature(target, baseline(target) if index == 2 else check(target, index == 0))
                 alerts[index] = bool(controls)
+                spans[index] = Counter(hit[:3] for hit in controls)
                 source, goal = utf16(text), utf16(target)
                 fixed = any(source[:2*p] + utf16(v) + source[2*(p+n):] == goal
                             for _, p, n, options, *_ in hits for v in options)
@@ -209,6 +212,10 @@ def measure(rows, check, baseline=None):
         if baseline is not None:
             removed += alerts[2] and not alerts[1]
             added += alerts[1] and not alerts[2]
+            # Moving a warning counts as both a removal and an addition.
+            # Totals alone would hide swaps on an already-flagged control.
+            changes["removed_control_spans"] += sum((spans[2] - spans[1]).values())
+            changes["added_control_spans"] += sum((spans[1] - spans[2]).values())
             for key, old, new in zip(("first", "any"), outcomes[2], outcomes[1]):
                 changes["gained_" + key] += new and not old
                 changes["lost_" + key] += old and not new

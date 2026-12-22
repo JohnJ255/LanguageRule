@@ -1,6 +1,8 @@
 //! Exceptions to isolated-word spelling, evaluated per occurrence. These
 //! predicates must not change readings or whitelist a token in other contexts.
 use crate::{Language, Lexicon, Speller, Token};
+use regex::Regex;
+use std::sync::LazyLock;
 
 pub(super) fn titled(word: &str, cyrillic: bool) -> bool {
     let mut letters = word.chars();
@@ -14,8 +16,20 @@ pub(super) fn titled(word: &str, cyrillic: bool) -> bool {
     }
 }
 
+// A Latin name can contain accents on either side of the boundary.
+// Do not fold letters or allow a second script even for a single glyph.
+fn name_case(word: &str, ru: bool) -> bool {
+    if ru || word.is_ascii() {
+        return titled(word, ru);
+    }
+    static LATIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Latin}+$").unwrap());
+    word.starts_with(char::is_uppercase)
+        && word.chars().skip(1).all(char::is_lowercase)
+        && LATIN.is_match(word)
+}
+
 pub(super) fn name_anchor(token: &Token, ru: bool) -> bool {
-    if !titled(token.raw, ru) || token.raw.chars().count() < 3 {
+    if !name_case(token.raw, ru) || token.raw.chars().count() < 3 {
         return false;
     }
     if ru {
@@ -32,6 +46,56 @@ pub(super) fn name_anchor(token: &Token, ru: bool) -> bool {
 
 fn acronym(s: &str) -> bool {
     (2..=6).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+// Accept an initialism only at its definition, in either order. A long
+// form has one attested title-case word per letter, optionally separated
+// by a single connector. Never search beyond this bounded phrase.
+fn expanded_acronym(text: &str, tokens: &[Token], i: usize) -> bool {
+    let t = &tokens[i];
+    let Some(next) = tokens.get(i + 1) else {
+        return false;
+    };
+    let n = t.raw.len();
+    let matches = |words: &[Token]| {
+        let mut letters = t.raw.bytes();
+        let mut connector = true;
+        for (j, w) in words.iter().enumerate() {
+            if j > 0 && (w.first || &text[words[j - 1].end..w.start] != " ") {
+                return false;
+            }
+            if !connector && matches!(w.raw, "of" | "for" | "in" | "on" | "and" | "the") {
+                connector = true;
+                continue;
+            }
+            if w.raw.len() < 2
+                || !titled(w.raw, false)
+                || w.original_readings().is_empty()
+                || letters.next() != w.raw.bytes().next()
+            {
+                return false;
+            }
+            connector = false;
+        }
+        !connector && letters.next().is_none()
+    };
+    match next.raw {
+        ")" if i >= 2 && t.end == next.start && &text[tokens[i - 2].end..t.start] == " (" => {
+            let before = &tokens[..i - 1];
+            (n..2 * n).any(|len| len <= before.len() && matches(&before[before.len() - len..]))
+        }
+        "(" if &text[t.end..next.start] == " " => {
+            let tail = &tokens[i + 2..];
+            let Some(close) = tail.iter().take(2 * n).position(|w| w.raw == ")") else {
+                return false;
+            };
+            close >= n
+                && next.end == tail[0].start
+                && tail[close - 1].end == tail[close].start
+                && matches(&tail[..close])
+        }
+        _ => false,
+    }
 }
 
 fn latin_label(s: &str) -> bool {
@@ -256,6 +320,9 @@ pub(super) fn name(
     let mut adjacent = prev.into_iter().chain(next);
     let len = t.raw.chars().count();
     let split_only = options.iter().all(|s| s.contains(' '));
+    if !ru && split_only && len >= 3 && acronym(t.raw) && expanded_acronym(text, tokens, i) {
+        return true;
+    }
     if split_only
         && (3..=40).contains(&len)
         && (latin_label(t.raw)
@@ -287,7 +354,7 @@ pub(super) fn name(
                     && word.lower.starts_with(|c| matches!(c, 'а'..='я' | 'ё'))
             });
     }
-    if !(4..=40).contains(&len) || !titled(t.raw, ru) {
+    if !(4..=40).contains(&len) || !name_case(t.raw, ru) {
         return false;
     }
     let earlier = prev.and_then(|p| {
@@ -304,8 +371,78 @@ pub(super) fn name(
     if options.is_empty() && next.is_some_and(|n| name_anchor(n, ru)) {
         return true;
     }
+    // A middle initial does not break an independently attested name.
+    // Require the exact "Name M. Surname" spacing and no close correction.
+    if !ru && options.is_empty() && prev.is_some_and(|p| p.raw == ".") {
+        if let (Some(initial), [.., first, _, _]) = (earlier, &tokens[..i]) {
+            if !initial.first
+                && initial.raw.len() == 1
+                && initial.raw.as_bytes()[0].is_ascii_uppercase()
+                && &text[first.end..initial.start] == " "
+                && name_anchor(first, false)
+            {
+                return true;
+            }
+        }
+    }
     prev.is_some_and(|p| name_anchor(p, ru) || title_before(p, earlier, ru))
         && (options.is_empty() || competing_names(lex, t.raw, options))
+}
+
+// A possessive suffix hides both the name boundary and nearby dictionary
+// spellings. Only inspect the stem in an anchored nominal phrase.
+pub(super) fn possessive_stem<'a>(text: &str, ts: &[Token<'a>], i: usize) -> Option<&'a str> {
+    let t = &ts[i];
+    let stem = t
+        .raw
+        .strip_suffix("'s")
+        .or_else(|| t.raw.strip_suffix("’s"))?;
+    let prev = ts.get(i.checked_sub(1)?)?;
+    let next = ts.get(i + 1)?;
+    if t.first
+        || t.last
+        || !(4..=40).contains(&stem.chars().count())
+        || !name_case(stem, false)
+        || !next.has("NN")
+        || next.has("NNP")
+        || &text[prev.end..t.start] != " "
+        || &text[t.end..next.start] != " "
+    {
+        return None;
+    }
+    let earlier = i
+        .checked_sub(2)
+        .and_then(|p| ts.get(p))
+        .filter(|p| p.end == prev.start);
+    (name_anchor(prev, false) || title_before(prev, earlier, false)).then_some(stem)
+}
+
+// Known, capitalized parts: two proper names (routes or double names)
+// or a productive prefix attached to a proper name. Never infer a name
+// from title case alone, or treat two title-cased common nouns as one.
+pub(super) fn named_compound(lex: &Lexicon, speller: &Speller, word: &str) -> bool {
+    let base = word.strip_suffix("'s").unwrap_or(word);
+    let Some((first, last)) = base.split_once('-') else {
+        return false;
+    };
+    let proper = |s: &str| {
+        (3..=40).contains(&s.len())
+            && name_case(s, false)
+            && speller.accepts(s)
+            && lex.analyze(s).iter().any(|r| r.pos == "NNP")
+    };
+    if first.eq_ignore_ascii_case(last) || !proper(last) {
+        return false;
+    }
+    if proper(first) {
+        return true;
+    }
+    base == word
+        && (first.bytes().all(|c| c.is_ascii_lowercase()) || titled(first, false))
+        && matches!(
+            first.to_ascii_lowercase().as_str(),
+            "anti" | "pre" | "post" | "pro" | "non" | "neo" | "pan" | "trans"
+        )
 }
 
 // English noun + participle as a single premodifier. A hyphen and two
@@ -329,11 +466,57 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
         return false;
     }
     let base = lex.analyze(&noun.to_ascii_lowercase());
-    base.iter()
-        .any(|r| matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN"))
-        && !(noun.ends_with("ly") && base.iter().any(|r| r.pos == "RB"))
-        && lex
-            .analyze(participle)
+    if noun.ends_with("ly") && base.iter().any(|r| r.pos == "RB") {
+        return false;
+    }
+    let common = base
+        .iter()
+        .any(|r| matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN"));
+    // The right side is not always a participle. Require a specific
+    // relational adjective or a cardinal followed by a singular unit,
+    // not any combination of attested words ("three-days" stays visible).
+    let tail = lex.analyze(participle);
+    if common
+        && matches!(
+            participle,
+            "free" | "proof" | "resistant" | "friendly" | "ready" | "specific"
+        )
+        && tail.iter().any(|r| r.pos == "JJ")
+    {
+        return true;
+    }
+    if base.iter().any(|r| r.pos == "CD")
+        && matches!(
+            participle,
+            "second"
+                | "minute"
+                | "hour"
+                | "day"
+                | "week"
+                | "month"
+                | "year"
+                | "inch"
+                | "foot"
+                | "mile"
+                | "meter"
+                | "kilometer"
+                | "pound"
+                | "liter"
+                | "page"
+                | "seat"
+                | "room"
+        )
+        && tail
             .iter()
-            .any(|r| matches!(r.pos.as_str(), "VBN" | "VBG"))
+            .any(|r| matches!(r.pos.as_str(), "NN" | "NN:UN"))
+    {
+        return true;
+    }
+    // A capitalized place can introduce a passive modifier ("Texas-trained
+    // surgeon"). Lowercasing alone loses NNP; don't grant it to any capital.
+    let proper = !common && titled(noun, false) && lex.analyze(noun).iter().any(|r| r.pos == "NNP");
+    (common || proper)
+        && tail
+            .iter()
+            .any(|r| r.pos == "VBN" || common && r.pos == "VBG")
 }

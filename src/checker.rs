@@ -422,6 +422,7 @@ impl Checker {
         let mut opening = "";
         let mut consecutive = 0usize;
         let entities = entities::Mentions::recognize(text, tokens, ru);
+        let mut possessives = HashMap::new();
         for (i, t) in tokens.iter().enumerate() {
             let prev = i.checked_sub(1).map(|j| &tokens[j]);
             let next = tokens.get(i + 1);
@@ -789,6 +790,10 @@ impl Checker {
             if entities.protects(i, t, &self.lexicon, &replacements)
                 || orthography::name(text, tokens, i, &self.lexicon, &replacements)
                 || (!ru
+                    && replacements.is_empty()
+                    && w.contains('-')
+                    && orthography::named_compound(&self.lexicon, &self.speller, &w))
+                || (!ru
                     && !t.last
                     && w.contains('-')
                     && replacements.iter().all(|s| s.contains(['-', '‐', '‑']))
@@ -801,6 +806,29 @@ impl Checker {
             }
             // Context belongs to an occurrence, never to the spelling cache.
             ranking::order(&self.lexicon, ru, prev, t, next, &mut replacements);
+            if !ru {
+                if let Some(stem) = orthography::possessive_stem(text, tokens, i) {
+                    let choices = possessives
+                        .entry(stem)
+                        .or_insert_with(|| self.speller.replacements(stem));
+                    if choices.is_empty() && replacements.is_empty() {
+                        continue;
+                    }
+                    let lower: Vec<_> = stem.chars().flat_map(char::to_lowercase).collect();
+                    if let Some(name) = choices.iter().find(|s| {
+                        s.as_str() != stem
+                            && s.starts_with(char::is_uppercase)
+                            && !s.contains(' ')
+                            && entities::near(&lower, s)
+                            && self.lexicon.analyze(s).iter().any(|r| r.pos == "NNP")
+                    }) {
+                        let fixed = format!("{}{}", name, &t.raw[stem.len()..]);
+                        replacements.retain(|s| *s != fixed);
+                        replacements.insert(0, fixed);
+                        replacements.truncate(20);
+                    }
+                }
+            }
             if let Some(split) = self.speller.article_split(t, prev, next) {
                 replacements.retain(|s| s != &split);
                 replacements.insert(0, split);

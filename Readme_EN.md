@@ -221,7 +221,14 @@ The [fifth evaluation](docs/word-choice.md) covers 960 new external pairs,
 repeated names and 36 new real-word confusions. The default mode repaired
 2 of those 36 confusions, strict hints 6. This is limited coverage, not
 general semantic understanding. The 80 directed rules are original local
-cues. The separate [statistical index](docs/word-pairs.md) is not shipped
+cues. The [sixth evaluation](docs/precision-six.md) adds grammatical
+constraints for 29 directions and refines name and compound spelling.
+With strict hints, a suggestion restored 10 of 32 new real-word errors,
+up from 6. Neither version suggested changing the selected word in
+3,295 unchanged sentences. Alerts on 240 new corrected English excerpts
+fell from 507 to 498 (LT 6.8: 445). This does not establish parity.
+Uninflected Russian names remain a source of false positives.
+The separate [statistical index](docs/word-pairs.md) is not shipped
 or required by CI.
 The default packs use 17 original Russian and 18 English context rules.
 The separate audit of external XML does not install

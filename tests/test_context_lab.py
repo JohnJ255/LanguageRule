@@ -9,12 +9,15 @@ import context_lab as lab
 import context_controls
 import scale_pairs
 import fifth
+import sixth
+import word_audit
 
 
 class Lab(unittest.TestCase):
     def test_samples_keep_both_directions_and_do_not_reuse_an_old_sentence(self):
         lab.verify_distinct((name, lab.pairs(name))
-                            for name in (*lab.MIN_PAIRS, "meaning", "casing", "selection"))
+                            for name in (*lab.MIN_PAIRS, "meaning", "casing", "selection",
+                                         "lantern", "lantern-typos"))
         for code, count in (("ru", 15), ("en", 16)):
             case = lab.config(code)
             self.assertEqual(len(case["pairs"]), count)
@@ -23,7 +26,27 @@ class Lab(unittest.TestCase):
             self.assertEqual(len([r for r in lab.pairs("casing") if r[1] == code]), 8)
             self.assertEqual(len([r for r in lab.pairs("selection") if r[1] == code]), 18)
             self.assertEqual((len(fifth.CLEAN[code]), len(fifth.NAMES[code])), (12, 4))
+            self.assertEqual((len(sixth.LITERAL[code]), len(sixth.NAMES[code])), (10, 8))
+            self.assertEqual(len([r for r in lab.pairs("lantern") if r[1] == code]), 16)
+            self.assertEqual(len([r for r in lab.pairs("lantern-typos") if r[1] == code]), 6)
         self.assertEqual(sum("кот" in pair for pair in lab.config("ru")["pairs"]), 2)
+
+    def test_second_context_draw_excludes_previous_controls_in_both_directions(self):
+        raw = "".join(f"{i}\teng\tTest case number {i} has a peach.\n" for i in range(130)).encode()
+        prior = list(context_controls.group(raw, {"peach"}, set(), 128))
+        rows = list(word_audit.holdout("en", raw, 2))
+        self.assertEqual(len(rows), 2)
+        for kind, a, original, replacement, d in rows:
+            self.assertEqual((kind, original, replacement), ("clean", "peach", "beach"))
+            self.assertNotIn((a, original, d), prior)
+
+        def hint(s):
+            return [dict(rule=dict(id="LR_EN_WORD_CHOICE", category=dict(id="WORD_CHOICE", name="")),
+                         offset=s.index("peach"), length=5, message="", replacements=[dict(value="beach")])]
+        rows.append(("injected", "A ", "beach", "peach", "."))
+        result = word_audit.evaluate(rows, hint, lambda s: [])
+        self.assertEqual((result["clean_added"], result["injected_added"]), (2, 1))
+        self.assertEqual(result["candidate_wrong"], 0)
 
     def test_growth_uses_unique_neighbours_without_changing_the_pilot(self):
         raw = b"1\teng\troom root boot moon soon late date mate\n" * 2

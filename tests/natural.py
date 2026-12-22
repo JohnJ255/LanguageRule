@@ -118,12 +118,14 @@ def selected(pairs, limit=160, exclude=frozenset(), owners=None):
             return
 
 
-def continuation(lang, limit):
+def continuation(lang, limit, *, reserved=None):
     previous = list(rows(lang))
     if lang == "en":
         # Greedy uniqueness can change if the old rows are filtered first.
         # Recreate the old prefix before taking the next 240 accepted pairs.
         records = list(selected(previous, 160 + limit))
+        if reserved is not None:
+            reserved.update((a+w+d).casefold() for _, _, a, b, c, d in records[:160] for w in (b, c))
         return records[160:]
     excluded = {s.casefold() for pair in previous for s in pair}
     owners = defaultdict(set)

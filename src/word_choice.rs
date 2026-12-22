@@ -1,7 +1,9 @@
 //! Sparse, directed lexical hints. Unlike the offline n-gram experiment,
 //! this module never collects statistics from user requests.
+mod frames;
 mod rules;
 use crate::{Finding, Language, Speller, Token};
+use frames::Frame;
 use std::collections::HashSet;
 
 /// Необязательная проверка выбора между двумя словарными словами.
@@ -24,6 +26,14 @@ struct Rule {
     veto: &'static str,
     threshold: u8,
     require_both: bool,
+    frames: &'static [Frame],
+}
+
+impl Rule {
+    const fn with(mut self, frames: &'static [Frame]) -> Self {
+        self.frames = frames;
+        self
+    }
 }
 
 fn adjacent(text: &str, a: &Token, b: &Token) -> bool {
@@ -55,7 +65,7 @@ fn evidence(text: &str, ts: &[Token], i: usize, patterns: &str, left: bool) -> u
         .unwrap_or(0)
 }
 
-fn blocked(ts: &[Token], i: usize, veto: &str) -> bool {
+fn blocked(ts: &[Token], i: usize, veto: &str, inflected: bool) -> bool {
     if veto.is_empty() {
         return false;
     }
@@ -67,9 +77,11 @@ fn blocked(ts: &[Token], i: usize, veto: &str) -> bool {
     while hi - i < 6 && hi + 1 < ts.len() && !ts[hi].last {
         hi += 1;
     }
-    ts[lo..=hi]
-        .iter()
-        .any(|t| veto.split('|').any(|v| v == t.lower))
+    ts[lo..=hi].iter().any(|t| {
+        veto.split('|').any(|v| {
+            v == t.lower || inflected && t.original_readings().iter().any(|r| v == r.lemma)
+        })
+    })
 }
 
 fn choose(
@@ -83,20 +95,28 @@ fn choose(
     for rule in rules.iter().filter(|r| r.source == ts[i].raw) {
         let left = evidence(text, ts, i, rule.left, true);
         let right = evidence(text, ts, i, rule.right, false);
-        if (rule.require_both && (left == 0 || right == 0))
-            || left + right < rule.threshold
-            || blocked(ts, i, rule.veto)
+        // Left evidence alone is unsafe before a nominal head. For example,
+        // “turn off the right” may continue with “lamp” or “cooling unit”.
+        let nominal = lang == Language::English
+            && ts.get(i + 1).is_some_and(|next| {
+                adjacent(text, &ts[i], next) && (next.has("NN") || next.has("JJ"))
+            });
+        let literal = (!rule.require_both || left > 0 && right > 0)
+            && left + right >= rule.threshold
+            && (!nominal || right > 0);
+        // A frame is a complete alternative, not a way of topping up the
+        // score of a partial literal match or supplying its missing side.
+        if !literal
+            && !rule
+                .frames
+                .iter()
+                .any(|frame| frame.matches(text, ts, i, rule.threshold, nominal))
         {
             continue;
         }
-        // Left evidence alone is unsafe before a nominal head. For example,
-        // “turn off the right” may continue with “lamp” or “cooling unit”.
-        if lang == Language::English
-            && right == 0
-            && ts.get(i + 1).is_some_and(|next| {
-                adjacent(text, &ts[i], next) && (next.has("NN") || next.has("JJ"))
-            })
-        {
+        // Widening positive forms also warrants checking inflected vetoes.
+        // Leave the established literal route unchanged.
+        if blocked(ts, i, rule.veto, !literal) {
             continue;
         }
         if target.is_some_and(|old| old != rule.target) {
@@ -188,6 +208,9 @@ mod tests {
                     }
                 }
                 assert!((1..=max).contains(&r.threshold), "{}", r.source);
+                for frame in r.frames {
+                    frame.validate(r.threshold);
+                }
             }
         }
     }
@@ -202,6 +225,7 @@ mod tests {
             veto: "toy",
             threshold: 3,
             require_both: true,
+            frames: &[],
         };
         let other = Rule {
             target: "bat",

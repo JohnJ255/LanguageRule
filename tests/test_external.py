@@ -9,9 +9,46 @@ from unittest.mock import patch
 import external as ext
 import natural
 import fifth
+import sixth
 
 
 class External(unittest.TestCase):
+    def test_next_split_replays_the_original_pool_and_blanks_early_case_variants(self):
+        rows = [(i, "human", f"Line {i}: ", "cat", "kite", ".") for i in range(1500)]
+        injected = [(500, "swap", "New ", "bxo", "box", ".")]
+        early = {"line 721: kite."}
+        with patch.object(natural, "fourth_from", return_value={"injected": injected}) as previous, \
+                patch.object(natural, "continuation", return_value=rows), \
+                patch.object(ext, "download", return_value=b""), \
+                patch.object(ext, "words", return_value=range(1440)):
+            prefix = fifth.human("en")
+            samples = sixth.samples("en")
+            self.assertTrue(fifth.reserve(prefix).isdisjoint(fifth.reserve(samples["human"])))
+            self.assertEqual(samples["spelling"], list(range(1200, 1440)))
+            self.assertEqual(samples["human"], rows[721:961])
+            limited = fifth.next_edits("en", rows, 480, early)
+            self.assertEqual(limited, prefix + rows[722:962])
+            previous.assert_called_with("en", rows[:1200])
+
+    def test_baseline_receives_strict_only_for_the_new_round_and_swaps_are_counted(self):
+        opts = SimpleNamespace(reference_port=1, candidate_port=2, baseline_port=3)
+        def check(port, lang, text, reference, word_choice=False):
+            self.assertEqual((reference, word_choice), (port == 1, port != 1))
+            if text != "A pen." or port == 1:
+                return []
+            return [dict(rule=dict(id="WORD", category=dict(id="WORD_CHOICE", name="")),
+                         offset=port, length=1, message="", replacements=[])]
+        output = StringIO()
+        with patch.object(fifth, "request", check), patch.object(ext, "request", check), \
+                redirect_stdout(output):
+            sample = {"check": [(0, "word", "A ", "pan", "pen", ".")]}
+            fifth.evaluate("en", opts, sample, strict_baseline=True, controls=())
+        result = json.loads(output.getvalue().split(" ", 3)[3])
+        self.assertEqual(result["choice_controls"], 1)
+        self.assertEqual(result["changes"]["removed_control_spans"], 1)
+        self.assertEqual(result["changes"]["added_control_spans"], 1)
+        self.assertEqual(result["changes"]["more_control_messages"], 0)
+
     def test_choice_measurement_separates_new_hints_from_control_alerts(self):
         opts = SimpleNamespace(reference_port=1, candidate_port=2, baseline_port=3)
         rows = {"selection": [(0, "choice", "A ", "pin", "pen", ".")]}
@@ -143,6 +180,7 @@ class External(unittest.TestCase):
         self.assertEqual(report["lr_minus_baseline"]["recall"], 0.5)
         self.assertEqual(report["changes"], dict(gained_first=1, gained_any=1, lost_first=0, lost_any=0,
                                                 fewer_control_messages=1, more_control_messages=1,
+                                                removed_control_spans=1, added_control_spans=1,
                                                 fewer_source_extras=0, more_source_extras=0))
 
     def test_lost_first_is_not_a_lost_option_and_an_already_alerted_control_can_get_worse(self):

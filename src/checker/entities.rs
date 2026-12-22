@@ -13,6 +13,7 @@ enum Evidence {
     Label,
     Personal,
     Repeated,
+    Subject,
 }
 
 // The same spelling must occupy a plausible nominal slot in two sentences.
@@ -24,6 +25,16 @@ struct Trace {
     anchored: bool,
 }
 
+// Two independent clauses can corroborate a name even if the dictionary
+// supplies several competing personal names. Don't borrow the interior
+// occurrence from a prepositional phrase or a title elsewhere.
+struct Subject<'a> {
+    sentence: usize,
+    lemma: &'a str,
+    initial: bool,
+    confirmed: bool,
+}
+
 pub(super) struct Mentions(Vec<Option<Evidence>>);
 
 impl Mentions {
@@ -32,6 +43,8 @@ impl Mentions {
         let mut introduced = HashMap::new();
         let mut traces = HashMap::new();
         let mut pending = Vec::new();
+        let mut subjects = HashMap::new();
+        let mut positions = Vec::new();
         let mut sentence = 0;
         let space = |i: usize| {
             i > 0
@@ -132,6 +145,21 @@ impl Mentions {
             if !native || t.raw.chars().count() < 5 {
                 continue;
             }
+            if ru && !oblique && t.raw.chars().count() >= 6 {
+                let after = space(i + 2).then(|| &tokens[i + 2]);
+                if let Some(lemma) = past_predicate(t, next, after) {
+                    let prior = subjects.entry(t.raw).or_insert(Subject {
+                        sentence,
+                        lemma,
+                        initial: t.first,
+                        confirmed: false,
+                    });
+                    prior.confirmed |= prior.sentence != sentence
+                        && prior.lemma != lemma
+                        && !(prior.initial && t.first);
+                    positions.push(i);
+                }
+            }
             let subject = next.is_some_and(|n| {
                 if ru {
                     n.has("VB:Past:") || n.has("VB:Real:") || n.has("VB:Fut:")
@@ -183,6 +211,13 @@ impl Mentions {
                 marks[i] = Some(Evidence::Repeated);
             }
         }
+        for i in positions {
+            if subjects[tokens[i].raw].confirmed
+                && matches!(marks[i], None | Some(Evidence::Repeated))
+            {
+                marks[i] = Some(Evidence::Subject);
+            }
+        }
         Self(marks)
     }
 
@@ -193,9 +228,10 @@ impl Mentions {
         if choices.is_empty() {
             return true;
         }
-        if matches!(evidence, Evidence::Repeated) {
+        if matches!(evidence, Evidence::Repeated | Evidence::Subject) {
             let lower: Vec<_> = t.lower.chars().collect();
-            return !choices.iter().any(|s| near(&lower, s));
+            return !choices.iter().any(|s| near(&lower, s))
+                || matches!(evidence, Evidence::Subject) && competing_names(lex, &lower, choices);
         }
         // Bare adjacency and a commercial label cannot overrule corrections.
         // A title or geographical head is stronger evidence, but never hide
@@ -235,6 +271,70 @@ impl Mentions {
     }
 }
 
+// Restrict the stronger Russian signal to unambiguous singular past verbs
+// agreeing with the likely nominative ending. Bridge one adverb, negation
+// or agreeing instrumental ordinal, never punctuation or a sentence break.
+fn past_predicate<'a>(
+    name: &Token,
+    next: Option<&'a Token>,
+    after: Option<&'a Token>,
+) -> Option<&'a str> {
+    let (gender, ordinal) = match name.lower.chars().next_back()? {
+        'а' | 'я' => (":Fem", "Ord:Fem:T"),
+        'е' | 'ё' | 'и' | 'о' | 'у' | 'ы' | 'э' | 'ю' | 'ъ' => return None,
+        _ => (":Masc", "Ord:Masc:T"),
+    };
+    let next = next?;
+    let verb = if next.has("ADV") || next.raw == "не" || next.has(ordinal) {
+        after?
+    } else {
+        next
+    };
+    let lemma = &verb.readings.first()?.lemma;
+    verb.readings
+        .iter()
+        .all(|r| r.pos.starts_with("VB:Past:") && r.pos.ends_with(gender) && &r.lemma == lemma)
+        .then_some(lemma)
+}
+
+// Several cases of one name do not constitute independent alternatives.
+// Require personal names with different initials, and only nominal readings
+// throughout. A dropped letter, doubled letter or swap remains actionable.
+fn competing_names(lex: &Lexicon, lower: &[char], choices: &[String]) -> bool {
+    let words = choices.iter().filter(|s| !s.contains(' '));
+    if !(2..=8).contains(&words.clone().count()) {
+        return false;
+    }
+    let mut initial = None;
+    let mut distinct = false;
+    for word in words {
+        let other: Vec<_> = word.chars().flat_map(char::to_lowercase).collect();
+        // Allow one substitution or a shorter name sharing an entire edge.
+        // Never explain an internal insertion as a different name.
+        if other.len() == lower.len() {
+            if lower.iter().zip(&other).filter(|(a, b)| a != b).count() != 1 {
+                return false;
+            }
+        } else if other.len() + 1 != lower.len()
+            || !(other == lower[1..] && lower[0] != lower[1]
+                || other == lower[..other.len()] && lower.last() != other.last())
+        {
+            return false;
+        }
+        let readings = lex.analyze(word);
+        if readings.is_empty() || readings.iter().any(|r| !r.pos.starts_with("NN:")) {
+            return false;
+        }
+        if readings
+            .iter()
+            .any(|r| r.pos.starts_with("NN:Name:") || r.pos.starts_with("NN:Fam:"))
+        {
+            distinct |= *initial.get_or_insert(other[0]) != other[0];
+        }
+    }
+    distinct
+}
+
 // Legal suffixes and delimited company names require exact typography;
 // quotation marks on their own are not an entity marker.
 fn organization(text: &str, tokens: &[Token], i: usize, ru: bool) -> bool {
@@ -272,7 +372,7 @@ fn organization(text: &str, tokens: &[Token], i: usize, ru: bool) -> bool {
 
 // Same one-edit neighborhood as the speller, evaluated only on suggestions
 // already in hand. Unicode scalar comparison, including adjacent swaps.
-fn near(a: &[char], candidate: &str) -> bool {
+pub(super) fn near(a: &[char], candidate: &str) -> bool {
     let b: Vec<_> = candidate.chars().flat_map(char::to_lowercase).collect();
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let (x, y) = (&a[prefix..], &b[prefix..]);
