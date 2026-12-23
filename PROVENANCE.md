@@ -139,6 +139,8 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | `tests/selection.tsv`, `tests/fifth.py`, `tests/context_controls.py`, `tests/scale_pairs.py` | Собственные синтетические примеры и измерители LanguageRule, LGPL-2.1-or-later | Внешние данные только по явному запросу для локальной оценки. Сторонние тексты и извлечённые при замере списки не включены |
 | `tests/lantern.tsv`, `tests/lantern-typos.tsv`, `tests/sixth.py`, `tests/word_audit.py` | Собственные 32 подмены, 12 опечаток, 36 контрольных текстов и измерители LanguageRule, LGPL-2.1-or-later | Синтетические примеры составлены отдельно от разработки правил. Внешние тесты используют только перечисленные ниже источники, без включения текстов или производных данных в Git |
 | `tests/ridge.tsv`, `tests/ridge-typos.tsv`, `tests/seventh.py`, `tests/paired_paragraphs.py` | 32 подмены, 16 опечаток, 44 контрольных текста и инструменты седьмой проверки, оригинальные материалы LanguageRule, LGPL-2.1-or-later | Синтетические примеры подготовлены отдельно, без просмотра кода и результатов. Нагрузочная проверка использует прежние собственные примеры |
+| `tests/summit.tsv`, `tests/summit-typos.tsv`, `tests/summit-controls.tsv`, `tests/eighth.py`, `tests/xml_default.py` | Восьмая проверка: 64 подмены, 20 опечаток, 56 контрольных текстов и инструменты, оригинальные материалы LanguageRule, LGPL-2.1-or-later | Примеры подготовлены отдельно от разработчиков правил, на заданных направлениях, без доступа к реализации и прежним фразам. Проверка XML использует только локальный импорт, без записи примеров |
+| `tests/snow.tsv`, `tests/snow-controls.tsv`, `tests/name_controls.py` | Отдельная финальная серия восьмой проверки: 64 подмены и 56 контрольных текстов, оригинальные материалы LanguageRule, LGPL-2.1-or-later | Новый независимый составитель, без доступа к коду или примерам. Дополнительный скрипт проверяет сочетания с дефисом и регистр на неизменённых строках закреплённых архивов Tatoeba только локально |
 | `tests/xml_controls.py`, `tests/test_xml_controls.py`, `tests/token_precision.rs` | Собственные измерители и регрессии LanguageRule, LGPL-2.1-or-later | Из сторонней грамматики в тесте сравнения только SHA-256 файлов LT 6.8. Тексты XML-примеров читаются локально, в Git не входят |
 | `src/word_choice/frames.rs`, `src/word_choice/rules.rs`, `tests/word_choice.rs`, `tests/english_precision.rs` | Собственные алгоритмы, признаки контекста и примеры LanguageRule, LGPL-2.1-or-later | Не порт чужих фраз, правил или статистических моделей. Данные для морфологии и орфографии поставляются отдельно |
 | `tests/compare_edits.py`, дополнительные регрессии и измерения | Собственный код, разметка и примеры LanguageRule, LGPL-2.1-or-later | Формат локальной оценки и источники методики описаны в [руководстве](docs/quality-method.md). Чужие датасеты, ответы серверов и код сторонних оценщиков не включены |
@@ -163,7 +165,7 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 ## External evaluation inputs
 
 Only the original [evaluation code](tests/external.py), synthetic unit tests,
-hashes and [aggregate metrics](docs/external.md) are included. These external
+hashes and [aggregate metrics](docs/metrics.md) are included. These external
 datasets are **not** covered by the project license. Opt-in local evaluation
 only: no copies or adaptations in Git, build, image, CI or service. We select,
 filter and frame word pairs and artificially corrupt selected sentences in
@@ -217,7 +219,7 @@ memory. No endorsement by dataset authors is implied.
   regular CI dependency. Do not publish this image. Audit bundled components
   and include applicable copyright and permission notices before redistribution.
 
-The separate [word-pair experiment](docs/word-pairs.md) uses [Tatoeba
+The separate [word-pair experiment](tests/context_lab.py) uses [Tatoeba
 contributors' weekly text exports](https://tatoeba.org/en/downloads)
 dated 2026-12-19 (CC BY 2.0 FR; a subset is also available under CC0).
 See [terms](https://tatoeba.org/en/terms_of_use) and
@@ -231,22 +233,14 @@ metadata or trained index in the repository, application or images.
 Check contributor attribution, modification notices and underlying rights
 before any redistribution. This is not a relicensing of the source texts.
 
-The [human edits test](tests/natural.py) selects short pairs and prints
-[aggregate results](docs/precision.md), not source records. The
-[third evaluation](docs/context-quality.md) uses different samples from the
-same pinned collections and the additional RLC-GEC file above. The fourth
-uses later spelling pairs and human edits. The injected errors are now
-generated from disjoint RLC-GEC and WikiEdits targets, not FLORES-200.
-The [fifth evaluation](docs/word-choice.md) reserves the fourth sample,
-including the bases used for injected errors. It uses subsequent edits
-and word pairs from the same pinned sources. Scaling and natural word-choice
-controls reuse the above Tatoeba exports for local measurements only.
-The [sixth evaluation](docs/precision-six.md) reserves these previous
-samples and uses fresh rows from the same pinned sources. The list of
-directions in the audit is fixed from our own rules, not mined from Tatoeba.
-The [seventh evaluation](docs/precision-seven.md) reserves the sixth draw
-and uses additional records from the same sources. The optional XML
-comparison runs only on locally imported data and a loopback server.
+The [human edits test](tests/natural.py) and [later draws](tests/eighth.py)
+reserve previous samples before selecting additional records. Later
+injections use disjoint RLC-GEC and WikiEdits targets instead of FLORES-200.
+Scaling, shape and word-choice controls use the Tatoeba exports only for
+local evaluation. Test directions come from our own rules. The optional
+[XML comparison](tests/xml_default.py) reads a local import and uses
+only loopback HTTP. The [metrics](docs/metrics.md) contain aggregate
+counts, not sentences, annotations or server responses.
 No third-party data or adaptations are checked in. Local statistical
 evaluation only. Do not use it for private or otherwise restricted material.
 

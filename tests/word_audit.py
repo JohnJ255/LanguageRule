@@ -35,7 +35,9 @@ DIRECTIONS = {
 }
 
 
-def holdout(lang, raw, limit=64, *, seventh=False):
+def holdout(lang, raw, limit=64, *, seventh=False, eighth=False):
+    if seventh and eighth:
+        raise ValueError("choose one split")
     dev = list(lab.cases(lang))
     old = {b: c for _, b, c, _ in dev}
     excluded = {s.casefold() for s in lab.CONTROLS[lang]}
@@ -51,7 +53,7 @@ def holdout(lang, raw, limit=64, *, seventh=False):
     reverse = {b: a for a, b in forward.items()}
     if len(forward) != 40 or len(reverse) != 40:
         raise ValueError("expected 40 distinct sources and targets per language")
-    if seventh:
+    for _round in range(2 if eighth else int(seventh)):
         # Freeze the previous cap even when exercising a smaller new sample.
         # Exclude both sides before assigning reciprocal directions again.
         for _ in draw(raw, seen, forward, reverse, 64):
@@ -90,6 +92,10 @@ def evaluate(rows, candidate, baseline):
                     and size*2 == len(utf16(marked))]
             if kind == "clean":
                 stats[engine + "_clean_alerts"] += len(slot)
+                # Do not let an off-target substitution disappear from
+                # the control report just because one slot was sampled.
+                stats[engine + "_clean_all_choices"] += sum(
+                    rule.endswith("_WORD_CHOICE") for rule, *_ in matches)
                 results.append(bool(slot))
             else:
                 restored = any(v and v[0] == original for v in slot)
@@ -110,13 +116,15 @@ if __name__ == "__main__":
     mode.add_argument("--archives", type=Path)
     parser.add_argument("--candidate-port", type=int, required=True)
     parser.add_argument("--baseline-port", type=int, required=True)
-    parser.add_argument("--seventh", action="store_true", help="reserve the entire sixth split")
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument("--seventh", action="store_true", help="reserve the entire sixth split")
+    split.add_argument("--eighth", action="store_true", help="reserve the sixth and seventh splits")
     args = parser.parse_args()
     ports = [args.candidate_port, args.baseline_port]
     if ports[0] == ports[1] or not all(0 < p <= 65535 for p in ports):
         parser.error("use distinct loopback ports")
     for code in lab.FILES:
-        rows = holdout(code, lab.verified(code, args.archives), seventh=args.seventh)
+        rows = holdout(code, lab.verified(code, args.archives), seventh=args.seventh, eighth=args.eighth)
         result = evaluate(rows, *(lambda s, p=p: request(p, code, s, False, word_choice=True)
                                   for p in ports))
         print(code, json.dumps(result), flush=True)

@@ -84,7 +84,20 @@ def check_blob(path, data):
         prefix = "XX_" if path.startswith("tests/") else "LR_" + path.split("/")[1].upper() + "_"
         if not ids or any(not name.startswith(prefix) for name in ids):
             raise Rejected("unreviewed XML rule")
-    if path.endswith(".tsv") and path not in REVIEWED:
+    if path in {"tests/summit-controls.tsv", "tests/snow-controls.tsv"}:
+        # Unchanged prose has no [old|new] marker. This format is not
+        # valid anywhere else, in particular not for dictionary rows.
+        lines = text.splitlines()
+        if len(lines) != 56 or len(set(lines)) != 56 or any(
+            not re.fullmatch(r"(ru|en)\t(names|literal)\t[^\t\[\]|]{12,512}", line)
+            for line in lines
+        ):
+            raise Rejected("invalid contrast controls")
+        for lang in ("ru", "en"):
+            for group, count in (("names", 12), ("literal", 16)):
+                if sum(line.startswith(f"{lang}\t{group}\t") for line in lines) != count:
+                    raise Rejected("incomplete contrast controls")
+    elif path.endswith(".tsv") and path not in REVIEWED:
         for line in text.splitlines():
             if line and not line.startswith("#") and not re.fullmatch(
                 r"(ru|en)\t[^\[\]]*\[[^|\[\]]+\|[^|\[\]]+\][^\[\]]*", line

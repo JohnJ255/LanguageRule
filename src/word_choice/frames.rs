@@ -95,7 +95,32 @@ impl Slot {
         }
     }
 
-    fn accepts(self, token: &Token) -> bool {
+    #[cfg(test)]
+    pub(super) fn validate_cue(self) {
+        assert!(!self.optional && !self.governor);
+        assert!(self
+            .words
+            .split('|')
+            .all(|s| !s.is_empty() && !s.contains(' ')));
+    }
+
+    // A lexical adjective next to the suspect noun does not license a
+    // preceding modifier of the wrong case. Check against a fresh,
+    // unlexicalised slot, preserving the inanimate accusative constraint.
+    pub(super) fn compatible(self, previous: &Token) -> bool {
+        !matches!(
+            self.form,
+            Form::Reading("ADJ:", _) | Form::InanimateObjectAdjective
+        ) || !previous.has("ADJ:Posit:")
+            || Self {
+                words: "",
+                optional: true,
+                ..self
+            }
+            .accepts(previous)
+    }
+
+    pub(super) fn accepts(self, token: &Token) -> bool {
         let listed = |s: &str| self.words.split('|').any(|w| w == s);
         match self.form {
             Form::Surface => listed(&token.lower),
@@ -111,7 +136,7 @@ impl Slot {
             Form::InanimateObjectAdjective => token.readings.iter().any(|r| {
                 r.pos.starts_with("ADJ:")
                     && r.pos.ends_with(":Masc:V")
-                    && listed(&r.lemma)
+                    && (self.words.is_empty() && self.optional || listed(&r.lemma))
                     && token.original_readings().iter().any(|other| {
                         r.lemma == other.lemma
                             && other.pos.starts_with("ADJ:")

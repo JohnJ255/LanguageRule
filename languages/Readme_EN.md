@@ -152,7 +152,7 @@ not emit findings; `/coverage` counts them separately as `context_rules`.
   not rebuild groups.
 
 This is not full LanguageTool compatibility. The separate [annotation
-audit](../docs/disambiguation.md) does not install external context rules.
+audit](../tools/audit_context.py) does not install external context rules.
 For action examples and constraints see the [engine tests](../src/grammar/disambiguation.rs).
 
 ## Limits and extension points

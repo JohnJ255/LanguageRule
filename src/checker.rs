@@ -796,7 +796,13 @@ impl Checker {
                 || (!ru
                     && !t.last
                     && w.contains('-')
-                    && replacements.iter().all(|s| s.contains(['-', '‐', '‑']))
+                    && replacements.iter().all(|s| {
+                        s.contains(['-', '‐', '‑'])
+                            || w.strip_suffix("-wide")
+                                .is_some_and(|base| s.strip_suffix("wide") == Some(base))
+                            || w.strip_suffix("-lined")
+                                .is_some_and(|base| s.strip_suffix("lined") == Some(base))
+                    })
                     && next.is_some_and(|n| {
                         &text[t.end..n.start] == " "
                             && orthography::modifier(&self.lexicon, &self.speller, &w, n)

@@ -7,6 +7,8 @@ use super::orthography::{
 use crate::{Language, Lexicon, Token};
 use std::collections::HashMap;
 
+mod invariant;
+
 #[derive(Clone, Copy)]
 enum Evidence {
     Title,
@@ -14,9 +16,13 @@ enum Evidence {
     Label,
     Personal,
     Repeated,
+    AccentedRoles,
     Subject,
     Defined,
     Initial,
+    LinkedInitial,
+    FullName,
+    Invariant(invariant::Anchor),
 }
 
 // The same spelling must occupy a plausible nominal slot in two sentences.
@@ -26,6 +32,7 @@ struct Trace {
     repeated: bool,
     interior: bool,
     anchored: bool,
+    governed: bool,
 }
 
 // Two independent clauses can corroborate a name even if the dictionary
@@ -50,6 +57,9 @@ impl Mentions {
         let mut positions = Vec::new();
         let mut definitions = HashMap::new();
         let mut initials = HashMap::new();
+        let mut accented = Vec::new();
+        let mut references = HashMap::new();
+        let mut invariant = invariant::Mentions::default();
         let mut sentence = 0;
         let space = |i: usize| {
             i > 0
@@ -85,9 +95,16 @@ impl Mentions {
                             marks[j] = Some(Evidence::Initial);
                         }
                     }
+                    if space(i + 4) && predicate(&tokens[i + 4]) {
+                        accented.push((i, sentence));
+                    }
                 }
             }
-            if !t.original_readings().is_empty() {
+            // An accented name may be present in the POS lexicon but
+            // absent from the US spelling list. Still require a separate
+            // syntactic mention; an NNP reading alone is not immunity.
+            let accented_name = !ru && !t.raw.is_ascii() && name_anchor(t, false);
+            if !t.original_readings().is_empty() && !accented_name {
                 continue;
             }
             if !ru && t.raw.len() >= 3 && acronym(t.raw) {
@@ -146,7 +163,9 @@ impl Mentions {
                 (!p.first && &text[q.end..p.start] == if p.raw == "." { "" } else { " " })
                     .then_some(q)
             });
-            let evidence = if native && head.is_some_and(|h| title_before(h, earlier, ru)) {
+            let evidence = if accented_name {
+                None
+            } else if native && head.is_some_and(|h| title_before(h, earlier, ru)) {
                 Some(Evidence::Title)
             } else if native
                 && (head.is_some_and(|h| place_before(h, earlier, ru))
@@ -175,6 +194,8 @@ impl Mentions {
                     )
             {
                 Some(Evidence::Label)
+            } else if !ru && native && full_name(text, tokens, i) {
+                Some(Evidence::FullName)
             } else if native && prev.into_iter().chain(next).any(|n| name_anchor(n, ru)) {
                 Some(Evidence::Personal)
             } else {
@@ -197,7 +218,9 @@ impl Mentions {
                     marks[i] = Some(*source);
                 }
             }
-            if !native || length < 5 {
+            let indeclinable =
+                ru && native && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
+            if !native || length < 5 && !indeclinable && (ru || t.raw.is_ascii()) {
                 continue;
             }
             if ru && !oblique && length >= 6 {
@@ -215,14 +238,16 @@ impl Mentions {
                     positions.push(i);
                 }
             }
-            let indeclinable = ru && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
+            let anchor = (indeclinable && !oblique)
+                .then(|| invariant::anchor(text, &tokens[i..]))
+                .flatten();
             let subject = next.is_some_and(|n| {
                 if ru {
                     n.has("VB:Past:") || n.has("VB:Real:") || n.has("VB:Fut:")
                 } else {
-                    n.has("VBD") || n.has("VBZ") || n.has("MD")
+                    predicate(n)
                 }
-            }) || (indeclinable && !oblique && spaced_predicate(text, &tokens[i..]))
+            }) || anchor.is_some()
                 || (!ru && !t.raw.is_ascii() && coordinated_subject(text, &tokens[i..]));
             let object = prev.is_some_and(|p| {
                 if indeclinable
@@ -260,16 +285,23 @@ impl Mentions {
                         )
                 })
             });
-            if evidence.is_some() || subject || oblique || object {
+            if indeclinable {
+                invariant.observe(text, tokens, i, sentence, anchor, oblique, object);
+            } else if !ru && object {
+                references.insert(t.raw, (sentence, i));
+            }
+            if length >= 5 && (evidence.is_some() || subject || oblique || object) {
                 let trace = traces.entry(t.raw).or_insert(Trace {
                     first_sentence: sentence,
                     repeated: false,
                     interior: false,
                     anchored: false,
+                    governed: false,
                 });
                 trace.repeated |= trace.first_sentence != sentence;
                 trace.interior |= !t.first;
                 trace.anchored |= subject || evidence.is_some();
+                trace.governed |= object || oblique;
                 if marks[i].is_none() {
                     pending.push(i);
                 }
@@ -280,7 +312,11 @@ impl Mentions {
         for i in pending {
             let trace = &traces[tokens[i].raw];
             if trace.repeated && trace.interior && trace.anchored {
-                marks[i] = Some(Evidence::Repeated);
+                marks[i] = Some(if !ru && !tokens[i].raw.is_ascii() && trace.governed {
+                    Evidence::AccentedRoles
+                } else {
+                    Evidence::Repeated
+                });
             }
         }
         for i in positions {
@@ -288,6 +324,21 @@ impl Mentions {
                 && matches!(marks[i], None | Some(Evidence::Repeated))
             {
                 marks[i] = Some(Evidence::Subject);
+            }
+        }
+        invariant.confirm(&mut marks);
+        // A second, governed mention can corroborate just one component
+        // of an accented full name. Do not propagate the exception to
+        // arbitrary tokens with that spelling (or across requests).
+        for (i, first) in accented {
+            for j in [i, i + 3] {
+                if let Some(&(other, k)) = references.get(tokens[j].raw) {
+                    if other != first {
+                        for index in [i, i + 3, k] {
+                            marks[index] = Some(Evidence::LinkedInitial);
+                        }
+                    }
+                }
             }
         }
         Self(marks)
@@ -300,12 +351,49 @@ impl Mentions {
         if choices.is_empty() || matches!(evidence, Evidence::Defined) {
             return true;
         }
-        if matches!(evidence, Evidence::Initial) {
+        if let Evidence::Invariant(anchor) = evidence {
+            return anchor.permits(lex, t, choices);
+        }
+        if matches!(evidence, Evidence::FullName) {
+            return weak_corrections(lex, t, choices);
+        }
+        let repeated_accent = lex.lang == Language::English
+            && matches!(evidence, Evidence::Repeated | Evidence::AccentedRoles)
+            && !t.raw.is_ascii();
+        if matches!(evidence, Evidence::Initial | Evidence::LinkedInitial) || repeated_accent {
             // A known name may be stored without its accent. Retain alerts
             // for transpositions, deleted/doubled letters and other close
             // candidates that would also change an ASCII letter.
             let lower: Vec<_> = t.lower.chars().collect();
             return !choices.iter().any(|s| {
+                // A POS dictionary can lack the spelling in the text.
+                // An alternative name differing by one letter is weak
+                // evidence when both a governed and a subject position
+                // support the same accent. Keep omissions and transpositions.
+                if repeated_accent
+                    && (name_anchor(t, false)
+                        || matches!(evidence, Evidence::AccentedRoles)
+                            && s.chars().any(|c| !c.is_ascii() && t.raw.contains(c)))
+                    && s.chars().count() == lower.len()
+                    && lower
+                        .iter()
+                        .copied()
+                        .zip(s.chars().flat_map(char::to_lowercase))
+                        .filter(|(a, b)| a != b)
+                        .count()
+                        == 1
+                    && lex.analyze(s).iter().any(|r| r.pos == "NNP")
+                {
+                    return false;
+                }
+                if matches!(evidence, Evidence::LinkedInitial)
+                    && lower.len() >= 5
+                    && !t.lower.ends_with('s')
+                    && s.strip_suffix('s') == Some(t.raw)
+                    && lex.analyze(s).iter().any(|r| r.pos == "NNP")
+                {
+                    return false;
+                }
                 near(&lower, s)
                     && (s.chars().count() != lower.len()
                         || lower
@@ -392,30 +480,67 @@ fn spaced(text: &str, ts: &[Token]) -> bool {
         .all(|w| !w[1].first && &text[w[0].end..w[1].start] == " ")
 }
 
-// A probable indeclinable subject can be separated from its verb by a
-// single adjunct. Keep this bounded and forbid crossing another subject.
-fn spaced_predicate(text: &str, ts: &[Token]) -> bool {
-    let [_, modifier, next, ..] = ts else {
-        return false;
+fn predicate(t: &Token) -> bool {
+    t.has("VBD") || t.has("VBZ") || t.has("MD")
+}
+
+// Require a complete title-cased span with either a dictionary name or
+// two unknown components in an independently licensed nominal position.
+fn full_name(text: &str, ts: &[Token], i: usize) -> bool {
+    let component = |n: &Token| {
+        name_anchor(n, false)
+            || (n.original_readings().is_empty()
+                && (4..=40).contains(&n.raw.chars().count())
+                && name_case(n.raw, false))
     };
-    let index = if modifier.has("ADV")
-        || modifier.raw == "не"
-        || modifier.has("Ord:Masc:T")
-        || modifier.has("Ord:Fem:T")
+    let mut start = i;
+    let mut end = i;
+    while start > 0
+        && i - start < 3
+        && spaced(text, &ts[start - 1..=start])
+        && component(&ts[start - 1])
     {
-        2
-    } else if ts.len() >= 4
-        && matches!(modifier.lower.as_str(), "весь" | "всю" | "всё" | "все")
-        && noun_in(next, &["день", "вечер", "ночь", "утро", "неделя", "время"])
+        start -= 1;
+    }
+    while end + 1 < ts.len()
+        && end - start < 3
+        && spaced(text, &ts[end..=end + 1])
+        && component(&ts[end + 1])
     {
-        3
-    } else {
+        end += 1;
+    }
+    if !(1..=2).contains(&(end - start)) {
         return false;
-    };
-    spaced(text, &ts[..=index])
-        && ts[index].readings.iter().any(|r| {
-            r.pos.starts_with("VB:Past:") && (r.pos.ends_with(":Masc") || r.pos.ends_with(":Fem"))
-        })
+    }
+    let head = start
+        .checked_sub(1)
+        .map(|j| &ts[j])
+        .filter(|_| spaced(text, &ts[start - 1..=start]));
+    let tail = ts.get(end + 1).filter(|_| spaced(text, &ts[end..=end + 1]));
+    ts[start..=end].iter().any(|n| name_anchor(n, false))
+        || tail.is_some_and(predicate)
+        || head.is_some_and(|h| h.has("IN") || h.has("TO") || h.has("VB"))
+}
+
+fn weak_corrections(lex: &Lexicon, t: &Token, choices: &[String]) -> bool {
+    let lower: Vec<_> = t.lower.chars().collect();
+    choices.iter().all(|s| {
+        if !near(&lower, s) {
+            return true;
+        }
+        // Preserve insertions, omissions, swaps and plausible alternatives
+        // from the name lexicon. A common verb is poor contrary evidence.
+        s.chars().count() == lower.len()
+            && lower.len() >= 5
+            && lower
+                .iter()
+                .copied()
+                .zip(s.chars().flat_map(char::to_lowercase))
+                .filter(|(a, b)| a != b)
+                .count()
+                == 1
+            && lex.analyze(s).iter().all(|r| r.pos != "NNP")
+    })
 }
 
 fn coordinated_subject(text: &str, ts: &[Token]) -> bool {

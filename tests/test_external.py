@@ -11,6 +11,7 @@ import natural
 import fifth
 import sixth
 import seventh
+import eighth
 import paired_paragraphs
 
 
@@ -59,6 +60,16 @@ class External(unittest.TestCase):
             self.assertTrue(fifth.reserve(old["human"]).isdisjoint(fifth.reserve(new["human"])))
             self.assertEqual(new["human"], rows[960:1200])
             self.assertEqual(new["spelling"], list(range(1440, 1680)))
+            latest = eighth.samples("ru")
+            self.assertEqual(latest["human"], rows[1200:1409])
+            self.assertEqual(latest["spelling"], list(range(1680, 1920)))
+            self.assertEqual(eighth.samples("en")["human"], rows[1200:1254])
+            with patch.object(natural, "continuation", return_value=rows[:1408]):
+                with self.assertRaisesRegex(ValueError, "incomplete disjoint"):
+                    eighth.samples("ru")
+            with patch.object(natural, "continuation", return_value=rows[:1253]):
+                with self.assertRaisesRegex(ValueError, "incomplete disjoint"):
+                    eighth.samples("en")
 
     def test_baseline_receives_strict_only_for_the_new_round_and_swaps_are_counted(self):
         opts = SimpleNamespace(reference_port=1, candidate_port=2, baseline_port=3)

@@ -1,4 +1,4 @@
-"""Opt-in local experiment, not a service feature. See docs/word-pairs.md."""
+"""Opt-in local experiment, not a service feature. See PROVENANCE.md."""
 import argparse
 import bz2
 from collections import Counter

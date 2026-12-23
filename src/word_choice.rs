@@ -1,6 +1,7 @@
 //! Sparse, directed lexical hints. Unlike the offline n-gram experiment,
 //! this module never collects statistics from user requests.
 mod frames;
+mod links;
 mod rules;
 use crate::{Finding, Language, Speller, Token};
 use frames::Frame;
@@ -27,9 +28,15 @@ struct Rule {
     threshold: u8,
     require_both: bool,
     frames: &'static [Frame],
+    links: &'static [links::Link],
 }
 
 impl Rule {
+    const fn linked(mut self, links: &'static [links::Link]) -> Self {
+        self.links = links;
+        self
+    }
+
     const fn with(mut self, frames: &'static [Frame]) -> Self {
         self.frames = frames;
         self
@@ -93,9 +100,8 @@ fn blocked(
             return false;
         }
         let t = &ts[j];
-        veto.split('|').any(|v| {
-            v == t.lower || frame.is_some() && t.original_readings().iter().any(|r| v == r.lemma)
-        })
+        veto.split('|')
+            .any(|v| v == t.lower || t.original_readings().iter().any(|r| v == r.lemma))
     })
 }
 
@@ -115,14 +121,22 @@ fn choose(
         let nominal = lang == Language::English
             && ts.get(i + 1).is_some_and(|next| {
                 adjacent(text, &ts[i], next) && (next.has("NN") || next.has("JJ"))
+                    // Words such as "so" can carry a noun reading, but a
+                    // subject pronoun starts a separate finite clause. No
+                    // evidence beyond the conjunction contributes a vote.
+                    && !(matches!(next.lower.as_str(), "so" | "when" | "while" | "although" | "because" | "if")
+                        && ts.get(i + 2).is_some_and(|subject| {
+                            adjacent(text, next, subject)
+                                && matches!(subject.lower.as_str(), "i" | "we" | "you" | "he" | "she" | "it" | "they")
+                        }))
             });
         let literal = (!rule.require_both || left > 0 && right > 0)
             && left + right >= rule.threshold
             && (!nominal || right > 0);
         // A frame is a complete alternative, not a way of topping up the
         // score of a partial literal match or supplying its missing side.
-        // Widening positive forms also warrants checking inflected vetoes.
-        // Leave the established literal route unchanged.
+        // Exclusions include inflected forms even on the literal route:
+        // «на экране» explains «горел яркий цвет» as well as «экран».
         if literal {
             if blocked(ts, i, rule.veto, None, None) {
                 continue;
@@ -131,6 +145,7 @@ fn choose(
             .frames
             .iter()
             .any(|frame| frame.matches(text, ts, i, rule.threshold, nominal, rule.veto))
+            && !links::confirmed(text, ts, i, nominal, rule)
         {
             continue;
         }
@@ -226,6 +241,9 @@ mod tests {
                 for frame in r.frames {
                     frame.validate(r.threshold);
                 }
+                for link in r.links {
+                    link.validate();
+                }
             }
         }
     }
@@ -241,6 +259,7 @@ mod tests {
             threshold: 3,
             require_both: true,
             frames: &[],
+            links: &[],
         };
         let other = Rule {
             target: "bat",

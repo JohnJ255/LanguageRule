@@ -22,7 +22,7 @@ Show suggestions for review rather than applying them automatically.
 [US English](languages/en/Readme_EN.md) · [Source and data licenses](PROVENANCE.md)
 
 Further reading in Russian: [HTTP contract](docs/http.md) ·
-[Contributing](CONTRIBUTING.md) · [Coverage](docs/coverage.md) ·
+[Contributing](CONTRIBUTING.md) · [Quality and resources](docs/metrics.md) ·
 [Source checks](docs/release.md).
 
 ## Use the library without a server
@@ -208,44 +208,8 @@ Each pair is tested twice: with the annotated error and with the corrected
 sentence. A successful suggestion has to restore the entire target sentence.
 Diagnostics on the corrected version count separately. The sentences are
 synthetic regression and transfer tests, not a measure of accuracy on
-arbitrary prose. The first eleven regression sets yielded 592 full repairs out of
-592, with four diagnostics on the corrected texts. On `sieve`, now also a
-regression set, the checker restored 80 of 80 sentences, 79 with the first suggestion,
-with no diagnostics on the corrected texts. On `contrast` it restored all
-24 sentences, 23 with the first suggestion, with no alerts on controls.
-On `scope` it restored all 32 sentences (31 first choices), with one
-remaining control alert. On the unseen `frames` set both versions restored
-17 of 32 sentences, with six controls still flagged. Neither version fixed
-the eight real-word confusions. These synthetic results do not establish parity.
-The [fifth evaluation](docs/word-choice.md) covers 960 new external pairs,
-repeated names and 36 new real-word confusions. The default mode repaired
-2 of those 36 confusions, strict hints 6. This is limited coverage, not
-general semantic understanding. The 80 directed rules are original local
-cues. The [sixth evaluation](docs/precision-six.md) adds grammatical
-constraints for 29 directions and refines name and compound spelling.
-With strict hints, a suggestion restored 10 of 32 new real-word errors,
-up from 6. Neither version suggested changing the selected word in
-3,295 unchanged sentences. Alerts on 240 new corrected English excerpts
-fell from 507 to 498 (LT 6.8: 445). This does not establish parity.
-Uninflected Russian names remain a source of false positives.
-The [seventh evaluation](docs/precision-seven.md) checked 367 disputed XML
-examples against local LT 6.8: both engines fired the same ID on 68 of
-them. We eliminated 17 of the remaining 299 without losing any positive
-XML hits. On new synthetic pairs, strict hints helped restore 10 of 32
-real-word errors instead of 8; all 16 typos were restored. Alerts in new
-paragraphs with names dropped from 8 to 5 in English and stayed at 18
-in Russian. On 960 new external pairs, scores were unchanged.
-The separate [statistical index](docs/word-pairs.md) is not shipped
-or required by CI.
-The default packs use 17 original Russian and 18 English context rules.
-The separate audit of external XML does not install
-those rules. See the [context rule format](languages/Readme_EN.md),
-[fourth external evaluation and error analysis](docs/frames.md),
-[third external evaluation and remaining limitations](docs/context-quality.md),
-[previous external samples, human edits and control alerts](docs/precision.md),
-[first external spelling and text restoration results](docs/external.md) and
-[methodology](docs/quality-method.md) (Russian), and
-[benchmarks](BENCHMARKS.md) for historical measurements.
+arbitrary prose. See the [evaluation method](docs/quality-method.md)
+and [current metrics](docs/metrics.md) (Russian).
 
 You can compare two already running local servers on synthetic pairs:
 

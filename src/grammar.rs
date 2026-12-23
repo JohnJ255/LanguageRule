@@ -1435,6 +1435,10 @@ impl Grammar {
         let mut starts: HashMap<&str, Vec<usize>> = HashMap::new();
         let all: Vec<_> = (0..tokens.len()).collect();
         let mut repeated = starts::Starts::new(tokens);
+        // Reuse only allocation capacity across attempts. Captures and
+        // exceptions have separate paths, both reset before every probe.
+        let mut path = Vec::new();
+        let mut hit = Vec::new();
         for (i, t) in tokens.iter().enumerate() {
             starts.entry(&t.lower).or_default().push(i);
         }
@@ -1489,9 +1493,10 @@ impl Grammar {
                     .unwrap_or(&all),
             };
             'candidate: for &i in indices {
-                let Some(path) = rule.pattern.find(tokens, i, &mut budget)? else {
+                path.clear();
+                if !rule.pattern.extend(tokens, i, &mut path, &mut budget)? {
                     continue;
-                };
+                }
                 let Some((a, b)) = rule.pattern.span(&path, tokens) else {
                     continue;
                 };
@@ -1519,7 +1524,8 @@ impl Grammar {
                         context_start.saturating_sub(anti.parts.len())
                     };
                     for j in start..=context_end {
-                        if let Some(hit) = anti.find(tokens, j, &mut budget)? {
+                        hit.clear();
+                        if anti.extend(tokens, j, &mut hit, &mut budget)? {
                             if anti.span(&hit, tokens).is_some_and(|(left, right)| {
                                 left <= context_end && right >= context_start
                             }) {
@@ -1537,6 +1543,21 @@ impl Grammar {
                     speller,
                     reference_day,
                 ) {
+                    // An adverb between negation and an attributive
+                    // adjective falls outside a simple JJ+NN exclusion.
+                    // Do not turn a confirmed possessive into a clause.
+                    if a == b
+                        && lex.lang == Language::English
+                        && tokens[a].lower == "its"
+                        && !f.replacements.is_empty()
+                        && f.replacements.iter().all(|s| {
+                            s.value.eq_ignore_ascii_case("it's")
+                                || s.value.eq_ignore_ascii_case("it’s")
+                        })
+                        && crate::tokens::negated_attribute(tokens, a)
+                    {
+                        continue;
+                    }
                     out.push(f)
                 }
                 if out.len() > 5000 {

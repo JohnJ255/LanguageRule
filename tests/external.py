@@ -1,6 +1,6 @@
 """Opt-in, text-free report on external spelling pairs and FLORES-200.
 
-See docs/external.md for credits, licences, fixed sampling and limitations.
+See PROVENANCE.md for credits, licences, fixed sampling and limitations.
 No corpora on disk. Only the public downloads use HTTPS; the two or three
 checkers must already be listening on distinct IPv4 loopback ports.
 """

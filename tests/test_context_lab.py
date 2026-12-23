@@ -1,5 +1,6 @@
 """Offline checks for the opt-in lab. No queries to the real corpus or a server."""
 import bz2
+from collections import Counter
 import hashlib
 import io
 import unittest
@@ -11,6 +12,8 @@ import scale_pairs
 import fifth
 import sixth
 import seventh
+import eighth
+import name_controls
 import word_audit
 
 
@@ -18,7 +21,8 @@ class Lab(unittest.TestCase):
     def test_samples_keep_both_directions_and_do_not_reuse_an_old_sentence(self):
         lab.verify_distinct((name, lab.pairs(name))
                             for name in (*lab.MIN_PAIRS, "meaning", "casing", "selection",
-                                         "lantern", "lantern-typos", "ridge", "ridge-typos"))
+                                         "lantern", "lantern-typos", "ridge", "ridge-typos",
+                                         "summit", "summit-typos", "snow"))
         for code, count in (("ru", 15), ("en", 16)):
             case = lab.config(code)
             self.assertEqual(len(case["pairs"]), count)
@@ -34,6 +38,64 @@ class Lab(unittest.TestCase):
             self.assertEqual(len([r for r in lab.pairs("ridge") if r[1] == code]), 16)
             self.assertEqual(len([r for r in lab.pairs("ridge-typos") if r[1] == code]), 8)
         self.assertEqual(sum("кот" in pair for pair in lab.config("ru")["pairs"]), 2)
+
+    def test_shape_draw_excludes_both_sides_and_repeated_names(self):
+        texts = [
+            "Our guide Arville reached the lodge.",
+            "Yesterday Arville ran back to the lodge.",
+            "Our guide Brindell walked away.",
+            "Our guide Marvin carried the ball.",
+            "At noon Maxine paid the entire bill.",
+            "They bought a long-lasting candle.",
+            "He brought a hand-painted bowl.",
+        ]
+        def sample(lines):
+            return name_controls.samples("en", "".join(
+                f"{i}\teng\t{t}\n" for i, t in enumerate(lines)).encode(), 2)
+        result = sample(texts)
+        self.assertEqual(result, sample(reversed(texts)))
+        self.assertEqual(set(result["compound"]), set(texts[-2:]))
+        self.assertIn(texts[2], result["capital"])
+        self.assertEqual(sum(t in result["capital"] for t in texts[:2]), 1)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            sample(texts[:-1])
+
+    def test_transfer_includes_two_distinct_contexts_for_each_direction(self):
+        controls = dict(eighth.controls())
+        for lang in ("ru", "en"):
+            def directions(name):
+                return Counter((b, c) for _, code, _, b, c, _ in lab.pairs(name) if code == lang)
+            target = directions("ridge")
+            self.assertEqual(len(target), 16)
+            self.assertEqual(directions("summit"), target + target)
+            self.assertEqual(directions("snow"), target + target)
+            self.assertEqual(directions("summit-typos").total(), 10)
+            seen = set()
+            for group in (fifth.CLEAN, fifth.NAMES, sixth.LITERAL, sixth.NAMES, seventh.LITERAL,
+                          seventh.NAMES):
+                seen.update(t.casefold() for t in group[lang])
+            for name, count in (("names", 12), ("literal", 16)):
+                new = {t.casefold() for t in controls[name][lang]}
+                self.assertEqual(len(new), count)
+                self.assertTrue(new.isdisjoint(seen))
+                seen.update(new)
+            for name, count in (("names", 12), ("literal", 16)):
+                fresh = {t.casefold() for t in dict(eighth.controls("snow"))[name][lang]}
+                self.assertEqual(len(fresh), count)
+                self.assertTrue(fresh.isdisjoint(seen))
+                seen.update(fresh)
+
+    def test_transfer_scores_only_the_intended_category_first_choice_and_position(self):
+        rows = [(1, "en", "💡 ", "pan", "pen", "."), (2, "en", "🔔 ", "pan", "pen", "!")]
+        def check(s):
+            return [dict(rule=dict(id=rule, category=dict(id="WORD_CHOICE", name="")),
+                         offset=start, length=3, replacements=[dict(value=v) for v in options], message="")
+                    for rule, start, options in [("LR_EN_WORD_CHOICE", 0, ["pen"]), ("XML", 3, ["pen"]),
+                                                 ("LR_EN_WORD_CHOICE", 3, ["pen"] if s.endswith(".")
+                                                  else ["other", "pen"])]]
+        with patch.object(eighth, "pairs", return_value=rows):
+            result = eighth.transfer("en", check)
+        self.assertEqual(result, {"restored": 1, "wrong": 1, "total": 2, "directions_1": 1})
 
     def test_second_context_draw_excludes_previous_controls_in_both_directions(self):
         raw = "".join(f"{i}\teng\tTest case number {i} has a peach.\n" for i in range(130)).encode()
@@ -51,15 +113,24 @@ class Lab(unittest.TestCase):
         result = word_audit.evaluate(rows, hint, lambda s: [])
         self.assertEqual((result["clean_added"], result["injected_added"]), (2, 1))
         self.assertEqual(result["candidate_wrong"], 0)
+        def extra(s):
+            return [dict(hint(s)[0], offset=0, length=1)]
+        other = word_audit.evaluate(rows, extra, lambda s: [])
+        self.assertEqual(other["candidate_clean_all_choices"], 2)
+        self.assertEqual(other["candidate_clean_alerts"], 0)
 
     def test_reciprocal_words_do_not_reenter_in_either_direction(self):
         raw = "".join(f"{i}\teng\tWe debated {word} in room {i}.\n"
-                      for i in range(330) for word in ("weather", "whether")).encode()
+                      for i in range(520) for word in ("weather", "whether")).encode()
         def used(rows):
             return {a+w+d for _, a, source, target, d in rows for w in (source, target)}
         before = used(word_audit.holdout("en", raw))
-        after = used(word_audit.holdout("en", raw, 4, seventh=True))
+        after = used(word_audit.holdout("en", raw, seventh=True))
+        fresh = used(word_audit.holdout("en", raw, 4, eighth=True))
         self.assertTrue(before and after and before.isdisjoint(after))
+        self.assertTrue(fresh and fresh.isdisjoint(before | after))
+        with self.assertRaisesRegex(ValueError, "one split"):
+            list(word_audit.holdout("en", raw, seventh=True, eighth=True))
 
     def test_growth_uses_unique_neighbours_without_changing_the_pilot(self):
         raw = b"1\teng\troom root boot moon soon late date mate\n" * 2

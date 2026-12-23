@@ -7,40 +7,46 @@ fn entity_spans_need_evidence_and_only_link_supported_mentions_in_one_request() 
     let data = Path::new(&root);
     for lang in [Language::English, Language::Russian] {
         let engine = Checker::load(data, Arc::new(Lexicon::load(data, lang).unwrap())).unwrap();
-        let (clean, alerts): (&[&str], &[(&str, &str)]) = if lang == Language::English {
-            (
-                &[
-                    "The Duchess Velmora wrote back.",
-                    "Captain Norvandar Acewick returned. Acewick smiled.",
-                    "They camped near Lake Ormella.",
-                    "We sold shares in Kelvonar Holdings.",
-                    "They installed the Velvonar driver.",
-                    "Captain Norvandar left. We spoke to Norvandar.",
-                    "Norvandar smiled. Captain Norvandar returned.",
-                    "We spoke to Kelvonar. Kelvonar nodded.",
-                    "I called Norvandar. Norvandar sighed.",
-                    "I spoke with Delvona. Delvona returned.",
-                ],
-                &[
-                    ("Acewick smiled.", "Acewick"),
-                    ("We saw Kelvonar.", "Kelvonar"),
-                    ("Captain Smiith left.", "Smiith"),
-                    ("They crossed Lake Michigann.", "Michigann"),
-                    ("The Microsoftt driver failed.", "Microsoftt"),
-                    ("Captain Norvandar answered Norvandar.", "Norvandar"),
-                    ("🙂 Captain Norvandar trcaed a path.", "trcaed"),
-                    (
-                        "🙂 I spoke to Kelvonar. Kelvonar tripped yestreday.",
-                        "yestreday",
-                    ),
-                    (
-                        "We spoke to Kelvonar. Kelvonar nodded. I wrote Kelvonar.",
-                        "Kelvonar",
-                    ),
-                ],
-            )
-        } else {
-            (
+        let (clean, alerts): (&[&str], &[(&str, &str)]) =
+            if lang == Language::English {
+                (
+                    &[
+                        "The Duchess Velmora wrote back.",
+                        "Captain Norvandar Acewick returned. Acewick smiled.",
+                        "They camped near Lake Ormella.",
+                        "We sold shares in Kelvonar Holdings.",
+                        "They installed the Velvonar driver.",
+                        "Captain Norvandar left. We spoke to Norvandar.",
+                        "Norvandar smiled. Captain Norvandar returned.",
+                        "We spoke to Kelvonar. Kelvonar nodded.",
+                        "I called Norvandar. Norvandar sighed.",
+                        "I spoke with Delvona. Delvona returned.",
+                        "We met Talveena Yaroleth.",
+                        "Velvannor Kasselva called again.",
+                    ],
+                    &[
+                        ("Acewick smiled.", "Acewick"),
+                        ("We saw Kelvonar.", "Kelvonar"),
+                        ("Captain Smiith left.", "Smiith"),
+                        ("They crossed Lake Michigann.", "Michigann"),
+                        ("The Microsoftt driver failed.", "Microsoftt"),
+                        ("Ada Washignton came back.", "Washignton"),
+                        ("Ada Washingtn came back.", "Washingtn"),
+                        ("Ada Smiith came back.", "Smiith"),
+                        ("Captain Norvandar answered Norvandar.", "Norvandar"),
+                        ("🙂 Captain Norvandar trcaed a path.", "trcaed"),
+                        (
+                            "🙂 I spoke to Kelvonar. Kelvonar tripped yestreday.",
+                            "yestreday",
+                        ),
+                        (
+                            "We spoke to Kelvonar. Kelvonar nodded. I wrote Kelvonar.",
+                            "Kelvonar",
+                        ),
+                    ],
+                )
+            } else {
+                (
                 &[
                     "Граф Ларвент приехал к обеду.",
                     "Баронесса Тальвира вернулась.",
@@ -61,6 +67,23 @@ fn entity_spans_need_evidence_and_only_link_supported_mentions_in_one_request() 
                     "Капитан поручил Лейвиро задание. Лейвиро первым вышел из зала.",
                     "Рунвэ ушла. Дирижёр выделил Рунвэ время.",
                     "Нимсари зажгла фонарь. Из темноты навстречу Нимсари шагнул незнакомец.",
+                    "Мы встретили Дилу. Дилу уже успела пообедать.",
+                    "Тэву ни разу не ошибся. Капитан доверил Тэву карту.",
+                    "У Мирэ был билет. Мирэ вышла первой.",
+                    "Мирэ пришла. Мы говорили о Мирэ. Мирэ спит.",
+                    "Мирэ спит. Мирэ пришла. Мы говорили о Мирэ.",
+                    "Мы говорили о Мирэ. Мирэ спит. Мирэ пришла.",
+                    "К Равэ подошли гости. Равэ поднял руку.",
+                    "Алвио тут же вернулся. Мы говорили об Алвио.",
+                    "Норли разрешили выступить. Рядом с Норли стоял переводчик.",
+                    "Люсари первой заметила свет. Дирижёр попросил Люсари подождать.",
+                    "Сэвири позвала брата. Дети подарили Сэвири книгу.",
+                    "Овено первым увидел берег. По просьбе Овено капитан остановился.",
+                    "У Тальвени новая шляпа. Тальвени улыбнулся.",
+                    "Мэле первой заметила огонь. Я поверил Мэле.",
+                    "Я отдал Фарю ключи. Фарю предложила остаться.",
+                    "Киоро запела. Все прислушались к голосу Киоро.",
+                    "Дирэ открыла дверь. К Дирэ подошли гости.",
                 ],
                 &[
                     ("Келвонар улыбнулся.", "Келвонар"),
@@ -73,6 +96,8 @@ fn entity_spans_need_evidence_and_only_link_supported_mentions_in_one_request() 
                     ("🙂 Я слышал о Келвонар. Келвонар вернулся вчира.", "вчира"),
                     ("Кельнар открыл дверь.", "Кельнар"),
                     ("Савенни улыбнулась.", "Савенни"),
+                    ("Мирэ вышла первой.", "Мирэ"),
+                    ("У Мирэ был билет. Мирэ вышла первой. Я написал Мирэ.", "Мирэ"),
                     (
                         "Лейвиро улыбнулся. Капитан поручил Лейвиро задание. Я написал Лейвиро.",
                         "Лейвиро",
@@ -91,7 +116,7 @@ fn entity_spans_need_evidence_and_only_link_supported_mentions_in_one_request() 
                     ),
                 ],
             )
-        };
+            };
         let spelling = |text: &str| {
             engine
                 .check(text, &HashSet::new(), &HashSet::new())
@@ -147,6 +172,16 @@ fn entity_spans_need_evidence_and_only_link_supported_mentions_in_one_request() 
                     ("Савенни улыбнулась. Брат обнял\nСавенни.", "Савенни"),
                     ("Брат обнял Савенни. Сестра позвала Савенни.", "Савенни"),
                     ("Савенни улыбнулась, а брат обнял Савенни.", "Савенни"),
+                    ("Мирэ вошла. Мирэ села.", "Мирэ"),
+                    ("Мы говорили о Дилу. Я встретил Дилу.", "Дилу"),
+                    ("Я говорил о Мирэ. Мирэ, кажется, уснула.", "Мирэ"),
+                    ("Тэву пришёл и принёс Тэву книгу.", "Тэву"),
+                    ("Мариюу ушла. Брат обнял Мариюу.", "Мариюу"),
+                    ("О Никито говорили все. Никито улыбнулся.", "Никито"),
+                    ("Мэле первой заметила огонь. Я написал Мэле.", "Мэле"),
+                    ("Я отдал Фарю ключи. Мы поверили Фарю.", "Фарю"),
+                    ("Киоро запела. Я слышал голос Киоро.", "Киоро"),
+                    ("Дирэ открыл дверь. К Дирэ подошли гости.", "Дирэ"),
                 ],
             )
         };

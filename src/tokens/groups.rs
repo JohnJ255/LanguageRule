@@ -9,6 +9,33 @@ pub(super) fn abbreviation(prefix: &[Token], next: &Token) -> bool {
     let Some((label, before)) = prefix.split_last() else {
         return false;
     };
+    // Clock notation: a number and two attached initials. Only the
+    // internal dot is unconditional; the final dot can close a sentence.
+    if matches!(label.lower.as_str(), "a" | "p")
+        && next.lower == "m"
+        && !next.space
+        && before.last().is_some_and(super::number)
+    {
+        return true;
+    }
+    if label.lower == "m"
+        && !label.space
+        && matches!(before, [.., time, half, dot] if super::number(time)
+            && !half.first && matches!(half.lower.as_str(), "a" | "p")
+            && dot.raw == "." && !dot.space)
+        && next.raw.starts_with(char::is_lowercase)
+        && (next.has("IN")
+            || next.has("CC")
+            || next.has("RB")
+            || next.has("DT")
+            // A determiner licenses the head of a time-modified noun
+            // phrase across the final dot. Without it a following noun
+            // can be the subject of a new sentence.
+            || next.has("NN") && clock_determiner(before)
+            || matches!(next.lower.as_str(), "every" | "each"))
+    {
+        return true;
+    }
     if matches!(label.lower.as_str(), "fig" | "chap" | "sec" | "vol") {
         return super::number(next)
             || next.raw.len() == 1 && next.raw != "I" && next.raw.starts_with(char::is_uppercase);
@@ -22,6 +49,22 @@ pub(super) fn abbreviation(prefix: &[Token], next: &Token) -> bool {
         } else {
             count.bytes().all(|b| b.is_ascii_digit())
         }
+}
+
+fn clock_determiner(before: &[Token]) -> bool {
+    let [prefix @ .., number, _, _] = before else {
+        return false;
+    };
+    let determiner = match prefix {
+        [.., det, hour, colon]
+            if colon.raw == ":" && !colon.space && !number.space && super::number(hour) =>
+        {
+            det
+        }
+        [.., det] => det,
+        _ => return false,
+    };
+    !determiner.last && (determiner.has("DT") || determiner.has("PRP$"))
 }
 
 // The surface forms "it" and "you" may be objects. Keep a possible
@@ -402,21 +445,20 @@ fn english(ts: &mut [Token]) {
                 }
             }
         }
-        // Coordinated mass nouns can both modify the following plural
-        // head. Without that head, preserve the countability diagnostic.
-        if matches!(ts[i].lower.as_str(), "many" | "several" | "few") {
-            if let [_, a, link, b, plural, ..] = &ts[i..] {
-                if a.has("NN:U")
-                    && link.lower == "and"
-                    && b.has("NN:U")
-                    && plural.has("NNS")
-                    && !plural.has("VBZ")
-                {
-                    ts[i].chunks.push("B-NP-plural");
-                    for t in &mut ts[i + 1..i + 4] {
-                        t.chunks.push("I-NP-plural");
+        // The shared head determines the number of the outer group.
+        if matches!(ts[i].lower.as_str(), "many" | "several" | "few" | "various") {
+            if let Some(n) = super::nominals::coordinated(&ts[i + 1..]) {
+                for (j, t) in ts[i..=i + n].iter_mut().enumerate() {
+                    let tag = if j == 0 {
+                        "B-NP-plural"
+                    } else if j == n {
+                        "E-NP-plural"
+                    } else {
+                        "I-NP-plural"
+                    };
+                    if !t.chunks.contains(&tag) {
+                        t.chunks.push(tag);
                     }
-                    ts[i + 4].chunks.push("E-NP-plural");
                 }
             }
         }

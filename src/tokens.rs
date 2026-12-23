@@ -5,9 +5,20 @@ use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
 mod control;
+mod evidence;
 mod groups;
+mod nominals;
 mod partitives;
 mod subjects;
+
+// A preposition or coordination licenses a negated attribute only when
+// the possessive actually begins a complete NP with a distinct head.
+pub(crate) fn negated_attribute(ts: &[Token], i: usize) -> bool {
+    ts.get(i + 1).is_some_and(|next| next.lower == "not")
+        && ts[i].chunks.iter().any(|tag| tag.starts_with("B-NP-"))
+        && nominals::possessive(&ts[..i], &ts[i..])
+            .is_some_and(|head| ts[head].chunks.iter().any(|tag| tag.starts_with("E-NP-")))
+}
 
 #[derive(Debug, Default)]
 pub struct Token<'a> {
@@ -361,6 +372,7 @@ fn native_tokens<'a>(
                                 p.lower.as_str(),
                                 "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
                             ) || groups::abbreviation(&result[..i], n)
+                                || evidence::identifier_dot(&result, i)
                                 || file_suffix(p, n)
                         }
                         Language::Russian => {
@@ -545,6 +557,12 @@ fn native_tokens<'a>(
                     && left[left.len() - 2].lower == "it"
                 {
                     t.prefer(|tag| tag == "VBG");
+                } else if p
+                    .zip(n)
+                    .is_some_and(|(p, n)| nominals::counted_acronym(p, t, n))
+                {
+                    t.prefer(|tag| tag == "NN:U");
+                    right[0].prefer(|tag| tag == "NNS");
                 } else if matches!(prev, "are" | "were")
                     && t.has("NNP")
                     && t.has("NN:")
@@ -862,6 +880,8 @@ fn native_tokens<'a>(
     if lex.lang == Language::English {
         control::disambiguate(&mut result);
         subjects::disambiguate(&mut result);
+        nominals::disambiguate(&mut result);
+        evidence::disambiguate(&mut result);
     }
     if with_chunks {
         chunks(&mut result, lex.lang);
@@ -1047,8 +1067,9 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 || t.has("CD")
                 || groups::compound_modifier(ts, i, i))
         {
-            let mut head = None;
-            for (k, t) in ts[i..].iter().take(32).enumerate() {
+            let mut head = nominals::possessive(&ts[..i], &ts[i..]);
+            let limit = if head.is_some() { 0 } else { 32 };
+            for (k, t) in ts[i..].iter().take(limit).enumerate() {
                 if k > 0 && t.first {
                     break;
                 }
@@ -1069,18 +1090,6 @@ fn chunks(ts: &mut [Token], lang: Language) {
                         head = Some(i)
                     }
                     break;
-                }
-                // Possessive + adverb + modifier + noun forms one NP:
-                // "its remarkably high tower". Do not consume a predicative
-                // adverb when there is no noun ("its nearly dark outside").
-                if ts[i].has("PRP$")
-                    && k > 0
-                    && head.is_none()
-                    && t.has("RB")
-                    && !t.has("CC")
-                    && possessive_head(&ts[i + k + 1..])
-                {
-                    continue;
                 }
                 if head.is_none() && groups::compound_modifier(ts, i, i + k) {
                     continue;
@@ -1258,24 +1267,6 @@ fn genitive_head(ts: &[Token], start: usize, owner: usize) -> usize {
         }
     }
     owner
-}
-
-fn possessive_head(tail: &[Token]) -> bool {
-    let mut modified = false;
-    for t in tail.iter().take(5) {
-        if t.first || t.has("CC") {
-            break;
-        }
-        if modified && t.has("NN") && !t.has("RB") && !t.has("IN") {
-            return true;
-        }
-        if t.has("JJ") || t.has("VBN") || t.has("CD") {
-            modified = true;
-        } else if !t.has("RB") {
-            break;
-        }
-    }
-    false
 }
 
 // Only XML sees the zero-width sentence anchors.

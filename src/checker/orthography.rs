@@ -475,6 +475,19 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // relational adjective or a cardinal followed by a singular unit,
     // not any combination of attested words ("three-days" stays visible).
     let tail = lex.analyze(participle);
+    let left = noun.to_ascii_lowercase();
+    // A multiplier must introduce a frequency, not a duration or
+    // arbitrary adverb. Both readings are independently attested.
+    if matches!(left.as_str(), "once" | "twice" | "thrice")
+        && base.iter().any(|r| r.pos == "RB")
+        && matches!(
+            participle,
+            "daily" | "weekly" | "monthly" | "quarterly" | "yearly"
+        )
+        && tail.iter().any(|r| r.pos == "JJ")
+    {
+        return true;
+    }
     // Size or degree + noun used attributively. Keep this directional:
     // spelling both halves correctly is not sufficient evidence.
     if base.iter().any(|r| r.pos == "JJ")
@@ -482,14 +495,50 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
             .iter()
             .any(|r| matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN"))
         && matches!(
-            (noun.to_ascii_lowercase().as_str(), participle),
+            (left.as_str(), participle),
             ("large" | "small", "print" | "scale" | "format")
                 | ("full", "size" | "scale" | "length" | "color")
                 | ("short" | "long", "term" | "range" | "distance")
                 | (
                     "high" | "low",
-                    "pressure" | "speed" | "cost" | "quality" | "risk" | "density"
+                    "pressure"
+                        | "speed"
+                        | "cost"
+                        | "quality"
+                        | "risk"
+                        | "density"
+                        | "contrast"
+                        | "resolution"
+                        | "frequency"
+                        | "intensity"
+                        | "volume"
+                        | "voltage"
+                        | "energy"
+                        | "temperature"
+                        | "impact"
                 )
+        )
+    {
+        return true;
+    }
+    if common
+        && participle == "wide"
+        && tail.iter().any(|r| r.pos == "JJ")
+        && matches!(
+            left.as_str(),
+            "city"
+                | "county"
+                | "state"
+                | "country"
+                | "campus"
+                | "school"
+                | "district"
+                | "company"
+                | "industry"
+                | "community"
+                | "organization"
+                | "system"
+                | "network"
         )
     {
         return true;
@@ -523,6 +572,13 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
                 | "page"
                 | "seat"
                 | "room"
+                | "layer"
+                | "level"
+                | "stage"
+                | "step"
+                | "part"
+                | "section"
+                | "tier"
         )
         && tail
             .iter()
@@ -533,6 +589,13 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // A capitalized place can introduce a passive modifier ("Texas-trained
     // surgeon"). Lowercasing alone loses NNP; don't grant it to any capital.
     let proper = !common && titled(noun, false) && lex.analyze(noun).iter().any(|r| r.pos == "NNP");
+    if proper
+        && participle == "language"
+        && lex.analyze(noun).iter().any(|r| r.pos == "JJ")
+        && tail.iter().any(|r| r.pos.starts_with("NN"))
+    {
+        return true;
+    }
     (common || proper)
         && tail
             .iter()

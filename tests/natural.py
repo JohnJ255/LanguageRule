@@ -1,6 +1,6 @@
 """Local one-click restoration on independently sourced corrections.
 
-See docs/precision.md for credits, restrictions and non-GEC limitations.
+See PROVENANCE.md for credits, restrictions and non-GEC limitations.
 The optional unprivileged offline Docker reader handles only a hash-pinned
 Parquet input. No learner texts or Wikipedia rows are printed or saved.
 """

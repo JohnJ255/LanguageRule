@@ -8,6 +8,21 @@ import release_check as release
 
 
 class Preflight(unittest.TestCase):
+    def test_control_text_is_not_a_general_tsv_exception(self):
+        data = "".join(f"{lang}\t{kind}\tSynthetic sentence number {n}.\n"
+                       for lang in ("en", "ru") for kind, count in (("literal", 16), ("names", 12))
+                       for n in range(count)).encode()
+        path = "tests/summit-controls.tsv"
+        release.check_blob(path, data)
+        for invalid in (data + data, data.replace(b"names", b"NNP"),
+                        data.replace(b"en\tnames", b"en\tliteral", 1),
+                        data.replace(b"number 0", b"number 1", 1),
+                        data.replace(b"number", b"lemma\tTAG")):
+            with self.assertRaises(release.Rejected):
+                release.check_blob(path, invalid)
+        with self.assertRaises(release.Rejected):
+            release.check_blob("tests/arbitrary-controls.tsv", data)
+
     def test_snapshot_never_adds_history_or_silently_substitutes_files(self):
         files = {"src/lib.rs": b"demo"}
 
