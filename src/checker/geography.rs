@@ -10,7 +10,7 @@ fn joined(text: &str, a: &Token, b: &Token) -> bool {
 }
 
 // A following definition can supply the geographic head, including at
-// sentence start. Inspect one apposition/copula, determiner and adjective
+// sentence start. Inspect one apposition/copula and up to two adjectives
 // at most; never scan forward to an unrelated place elsewhere in the text.
 fn definition(text: &str, phrase: &[Token], ru: bool) -> bool {
     let [name, link, rest @ ..] = phrase else {
@@ -37,16 +37,26 @@ fn definition(text: &str, phrase: &[Token], ru: bool) -> bool {
     } else {
         return false;
     };
-    let Some(t) = rest.get(start) else {
-        return false;
-    };
-    let pos = start + usize::from(t.has(if ru { "ADJ:Posit:" } else { "JJ" }));
-    let Some(head) = rest.get(pos) else {
-        return false;
-    };
-    if head.raw != head.lower || !rest[..=pos].windows(2).all(|w| joined(text, &w[0], &w[1])) {
-        return false;
+    // An English geographical noun may also have a JJ reading. Test
+    // each head before skipping a modifier (including a superlative).
+    for pos in start..=start + 2 {
+        let Some(head) = rest.get(pos) else {
+            return false;
+        };
+        if head.raw != head.lower || pos > 0 && !joined(text, &rest[pos - 1], head) {
+            return false;
+        }
+        if geographic_head(head, ru) {
+            return true;
+        }
+        if !head.has(if ru { "ADJ:" } else { "JJ" }) {
+            return false;
+        }
     }
+    false
+}
+
+fn geographic_head(head: &Token, ru: bool) -> bool {
     if ru {
         head.has("NN:Inanim:")
             && noun_in(
@@ -64,6 +74,15 @@ fn definition(text: &str, phrase: &[Token], ru: bool) -> bool {
                     "гора",
                     "вулкан",
                     "порт",
+                    "полуостров",
+                    "пролив",
+                    "водопад",
+                    "архипелаг",
+                    "курорт",
+                    "штат",
+                    "регион",
+                    "провинция",
+                    "планета",
                 ],
             )
     } else {
@@ -81,6 +100,12 @@ fn definition(text: &str, phrase: &[Token], ru: bool) -> bool {
                     | "port"
                     | "volcano"
                     | "capital"
+                    | "peninsula"
+                    | "archipelago"
+                    | "resort"
+                    | "province"
+                    | "region"
+                    | "planet"
             )
     }
 }
@@ -224,29 +249,99 @@ pub(super) fn local_place(
                     })
         }
     });
+    let park = !ru
+        && tokens.get(i + 2).is_some_and(|n| {
+            matches!(
+                tokens[i + 1].raw,
+                "National" | "State" | "Provincial" | "Regional"
+            ) && matches!(n.raw, "Park" | "Forest" | "Reserve")
+                && joined(&tokens[i + 1], n)
+        });
     let right = !ru
         && tokens.get(i + 1).is_some_and(|n| {
             joined(t, n)
-                && (matches!(
-                    n.raw,
-                    "Strait"
-                        | "Peninsula"
-                        | "Archipelago"
-                        | "Canyon"
-                        | "Glacier"
-                        | "Lagoon"
-                        | "River"
-                        | "Bay"
-                        | "Creek"
-                        | "Island"
-                        | "Lake"
-                        | "Valley"
-                        | "Airport"
-                ) || (matches!(n.raw, "volcano" | "glacier" | "archipelago" | "peninsula")
-                    && before
-                        .is_some_and(|p| p.lower == "the" || matches!(p.raw, "La" | "El" | "Le"))))
+                && (park
+                    || matches!(
+                        n.raw,
+                        "Strait"
+                            | "Peninsula"
+                            | "Archipelago"
+                            | "Canyon"
+                            | "Glacier"
+                            | "Lagoon"
+                            | "River"
+                            | "Bay"
+                            | "Creek"
+                            | "Island"
+                            | "Lake"
+                            | "Valley"
+                            | "Airport"
+                    )
+                    || (matches!(n.raw, "volcano" | "glacier" | "archipelago" | "peninsula")
+                        && before.is_some_and(|p| {
+                            p.lower == "the" || matches!(p.raw, "La" | "El" | "Le")
+                        })))
         });
-    if !left && !right && !definition(text, &tokens[i..], ru) {
+    // A bare preposition remains insufficient. Look for a verb of
+    // location on either side. The syntactic scope ends at the next
+    // token: no skipping across punctuation, clauses or line breaks.
+    let located = before.is_some_and(|p| {
+        if ru {
+            matches!(p.lower.as_str(), "в" | "на")
+                && (earlier.is_some_and(|q| {
+                    matches!(
+                        q.lower.as_str(),
+                        "расположен"
+                            | "расположена"
+                            | "расположены"
+                            | "расположено"
+                            | "находится"
+                            | "находятся"
+                            | "родился"
+                            | "родилась"
+                            | "родились"
+                            | "живёт"
+                            | "живет"
+                            | "живут"
+                            | "жил"
+                            | "жила"
+                            | "жили"
+                    )
+                }) || tokens.get(i + 1).is_some_and(|v| {
+                    joined(t, v)
+                        && matches!(
+                            v.raw,
+                            "есть"
+                                | "находится"
+                                | "находятся"
+                                | "расположен"
+                                | "расположено"
+                                | "расположена"
+                                | "расположены"
+                                | "живут"
+                                | "родился"
+                                | "родилась"
+                                | "родились"
+                        )
+                }))
+        } else {
+            p.raw == "in"
+                && earlier.is_some_and(|q| {
+                    matches!(
+                        q.lower.as_str(),
+                        "born"
+                            | "located"
+                            | "based"
+                            | "settled"
+                            | "lives"
+                            | "lived"
+                            | "resides"
+                            | "resided"
+                    )
+                })
+        }
+    });
+    if !left && !right && !located && !definition(text, &tokens[i..], ru) {
         return false;
     }
     let lower: Vec<_> = t.lower.chars().collect();

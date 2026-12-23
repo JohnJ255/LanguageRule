@@ -10,7 +10,10 @@ use std::collections::HashMap;
 pub(super) mod english;
 mod frames;
 mod invariant;
+mod parts;
 mod personal;
+
+pub(super) use parts::NameParts;
 
 #[derive(Clone, Copy)]
 enum Evidence {

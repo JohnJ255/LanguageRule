@@ -323,6 +323,7 @@ fn agent(lemma: &str) -> bool {
     matches!(
         lemma,
         "user"
+            | "broker"
             | "taker"
             | "giver"
             | "maker"
@@ -364,7 +365,7 @@ fn body_region(s: &str) -> bool {
     )
 }
 
-fn ordinal(s: &str) -> bool {
+pub(super) fn ordinal(s: &str) -> bool {
     matches!(
         s,
         "first"

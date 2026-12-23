@@ -134,14 +134,16 @@ impl Test {
                 lower.map_or_else(|| s.to_lowercase() == *expected, |v| v == expected)
             }
             Self::Regex(r) => {
-                // A split negative contraction already has the canonical
-                // form n't for literal token tests. Let a regex spelling
-                // that contraction match the same clitic. Preserve case,
-                // explicit typography tests and the original byte range.
+                // A split clitic already has a canonical apostrophe for
+                // literal tests. Regex guards (e.g. a capitalized holiday)
+                // must see the same spelling. Preserve case, explicit
+                // typography tests, intact words and original byte ranges.
                 r.is_match(s)
-                    || lower == Some("n't")
-                        && s.contains('’')
-                        && r.as_str().contains("n't")
+                    || matches!(
+                        lower,
+                        Some("n't" | "'s" | "'m" | "'re" | "'ll" | "'ve" | "'d")
+                    ) && s.contains('’')
+                        && r.as_str().contains('\'')
                         && !r.as_str().contains('’')
                         && r.is_match(&s.replace('’', "'"))
             }
@@ -1529,6 +1531,18 @@ impl Grammar {
                 // the marker. Compare them to the whole matched pattern.
                 let context_start = path.iter().flatten().next().map_or(a, |r| r.start);
                 let context_end = path.iter().flatten().next_back().map_or(b, |r| r.end - 1);
+                if a == b
+                    && lex.lang == Language::English
+                    && crate::tokens::unrelated_predicate(
+                        &rule.id,
+                        tokens,
+                        a,
+                        context_start,
+                        context_end,
+                    )
+                {
+                    continue;
+                }
                 for anti in &rule.exceptions {
                     let start = if anti.parts.iter().any(|p| p.skip > 0 || p.max > 1) {
                         tokens[..=context_start]

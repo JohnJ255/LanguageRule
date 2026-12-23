@@ -147,14 +147,16 @@ python3 -B tests/name_controls.py --next --download --reference-port 8081 --base
 python3 -B tests/name_controls.py --sample 3 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 4 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 5 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 6 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 7 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
 
 В `name_controls.py` форма — первое подходящее написание, с учётом
-регистра. Параметр `--sample 1|2|3|4|5` выбирает непересекающиеся блоки по
+регистра. Параметр `--sample` от 1 до 7 выбирает непересекающиеся блоки по
 120 форм в каждой группе; `--next` равнозначен `--sample 2`.
-Для русского в блоках 4 и 5 отдельно проверяются ещё по 120 фраз (группа `yo`).
+Для русского начиная с блока 4 отдельно проверяются ещё по 120 фраз (группа `yo`).
 В них выбрано строчное кириллическое слово длиной от четырёх букв с явной
 «ё». Предложения, подходящие под отбор по дефису или заглавной букве,
 в эту группу не попадают. Считайте её отдельно от основных 480 фраз:
@@ -169,6 +171,17 @@ python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candid
 локально. Сначала оцените необходимость правки без названия движка, затем
 пригодность первой замены. Отделяйте ложные тревоги от необязательных
 рекомендаций и неоднозначных мест. Разбор замечаний не измеряет пропуски.
+
+Для отдельного контроля пропусков `--swaps` меняет местами две разные
+соседние буквы внутри выбранного слова. Начало и конец каждой части и
+дефис не меняются. Если допустимых вариантов несколько, выбор определяет
+минимум хеша `external.key`; если нет ни одного, фраза остаётся только
+в исходной проверке. `swap_detected` — замечание на изменённом слове,
+`swap_newly_flagged` — его не было на исходном. `swap_first` и `swap_any`
+требуют полного восстановления исходной фразы одной заменой. Сравнивайте
+их с числом проб `swap_probes`, а не со всеми предложениями. Исходное
+слово не обязательно нормативно, а новое может оказаться настоящим;
+это не оценка полноты на естественных ошибках.
 
 В `independent_corpus.py` используются параллельные тексты Википедии
 из PUD. Проверяются все формы по написанию, не по синтаксической

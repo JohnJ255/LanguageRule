@@ -4,6 +4,7 @@ use super::orthography::titled;
 use crate::{Lexicon, Speller, Token};
 
 mod classes;
+mod productivity;
 mod roles;
 pub(super) use classes::licensed;
 
@@ -51,21 +52,55 @@ pub(super) fn classify(
             return Accept;
         }
     }
-    if base.len() < 3
-        || (tail.len() < 3 && tail != "up")
+    if (base.len() < 3 && !matches!(base, "re" | "co" | "ex" | "Re" | "Co" | "Ex"))
+        || (tail.len() < 3 && !matches!(tail, "up" | "in" | "on"))
         || !(base.bytes().all(|b| b.is_ascii_lowercase()) || titled(base, false))
         || !(tail.bytes().all(|b| b.is_ascii_lowercase())
             || titled(base, false) && titled(tail, false))
-        || base.eq_ignore_ascii_case(tail)
         || speller.forbidden(word)
+        || speller.forbidden(base)
     {
         return Unknown;
     }
     let left_known = speller.accepts(base);
     let right_known = speller.accepts(tail);
-    if !left_known && right_known && !speller.forbidden(base) && roles::bound_scale(lex, base, tail)
-    {
+    if base.eq_ignore_ascii_case(tail) {
+        // Interjections are reduplicated, unlike arbitrary noun pairs.
+        return if left_known && right_known && lex.analyze(tail).iter().any(|r| r.pos == "UH") {
+            Accept
+        } else {
+            Unknown
+        };
+    }
+    if !left_known && right_known && roles::bound_scale(lex, base, tail) {
         return Accept;
+    }
+    // An inflected particle can be prohibited as a stand-alone word.
+    // This is a plural of a known *whole* spelling (trade-in -> trade-ins),
+    // not an exception for that particle or for arbitrary V + particle.
+    if left_known && !right_known && tail.bytes().all(|b| b.is_ascii_lowercase()) {
+        if let Some(particle) = tail.strip_suffix('s') {
+            if matches!(
+                particle,
+                "in" | "on" | "up" | "off" | "out" | "over" | "down"
+            ) && speller.accepts(particle)
+                && speller.accepts(&format!("{base}-{particle}"))
+                && lex
+                    .analyze(tail)
+                    .iter()
+                    .any(|r| r.pos == "NNS" && r.lemma == particle)
+                && lex.analyze(particle).iter().any(|r| r.pos == "RP")
+                && lex
+                    .analyze(&base.to_ascii_lowercase())
+                    .iter()
+                    .any(|r| r.pos == "VB")
+            {
+                return Accept;
+            }
+        }
+    }
+    if speller.forbidden(tail) {
+        return Unknown;
     }
     if left_known != right_known {
         if let Some(word) = classes::repair(lex, speller, base, tail, left_known) {

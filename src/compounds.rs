@@ -315,6 +315,38 @@ fn agrees(left: &[Reading], pos: &str) -> bool {
     left.iter().any(|a| compatible(&a.pos, pos))
 }
 
+// In emphatic repetition the second occurrence retains the complete
+// inflection, including any explicit dots. A pair of half-actions has two
+// different adverbial bases, not an arbitrary string after each prefix.
+fn paired_expression(lex: &Lexicon, prefix: &str, tail: &str) -> bool {
+    if tail.strip_prefix("пре") == Some(prefix) {
+        return lex.analyze(prefix).iter().any(|r| {
+            r.pos.starts_with("ADJ:Posit:") || r.pos == "ADV" && prefix.ends_with(['о', 'е'])
+        });
+    }
+    if let (Some(a), Some(b)) = (prefix.strip_prefix("полу"), tail.strip_prefix("полу")) {
+        return a != b
+            && [a, b].into_iter().all(|part| {
+                part.chars().count() >= 3
+                    && lex.analyze(part).iter().any(|r| {
+                        r.pos == "ADV"
+                            || r.pos.starts_with("DPT:Real:") && r.pos.ends_with(":IMPFV")
+                    })
+            });
+    }
+    if matches!(tail, "таки" | "то") {
+        return lex.analyze(prefix).iter().any(|r| {
+            let pos = r.pos.as_str();
+            pos.starts_with("VB:Past:")
+                || pos.starts_with("VB:Fut:")
+                || pos.starts_with("VB:Real:")
+                || pos.starts_with("VB:IMP:")
+                || tail == "то" && common(pos)
+        });
+    }
+    false
+}
+
 pub(crate) fn accepts(lex: &Lexicon, word: &str) -> bool {
     let Some((prefix, tail)) = word.rsplit_once('-') else {
         return false;
@@ -331,6 +363,9 @@ pub(crate) fn accepts(lex: &Lexicon, word: &str) -> bool {
     }
     if parts.len() != 1 || prefix == "полу" {
         return false;
+    }
+    if paired_expression(lex, prefix, tail) {
+        return true;
     }
     let right = lex.analyze(tail);
     if matches!(prefix, "онлайн" | "зомби") {

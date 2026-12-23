@@ -91,16 +91,42 @@ class Lab(unittest.TestCase):
     def test_shape_samples_reserve_all_earlier_blocks(self):
         with patch.object(name_controls, "samples", side_effect=lambda l, r, n, **k: {
                 "capital": list(range(n)), "compound": list(range(n))}):
-            slices = [name_controls.draw("en", b"", i) for i in (1, 2, 3, 4, 5)]
+            slices = [name_controls.draw("en", b"", i) for i in range(1, 8)]
             for group in ("compound", "capital"):
                 self.assertTrue(all(len(d[group]) == 120 for d in slices))
-                self.assertEqual([n for d in slices for n in d[group]], list(range(600)))
+                self.assertEqual([n for d in slices for n in d[group]], list(range(840)))
             with self.assertRaises(ValueError):
                 name_controls.draw("en", b"", 0)
         with patch.object(name_controls, "samples", side_effect=lambda *args, yo_count: {
                 "yo": list(range(yo_count))}):
             self.assertEqual(name_controls.draw("ru", b"", 4)["yo"], list(range(120)))
             self.assertEqual(name_controls.draw("ru", b"", 5)["yo"], list(range(120, 240)))
+            self.assertEqual(name_controls.draw("ru", b"", 7)["yo"], list(range(360, 480)))
+
+    def test_swap_confines_damage_to_the_selected_component_and_scores_exact_recovery(self):
+        for group, word, target in [
+            ("capital", "Carl", "Cral"),
+            ("compound", "ice-blue", "ice-bule"),
+            ("yo", "мёду", "мдёу"),
+        ]:
+            prefix = "🙂 Я "
+            text = prefix + word + " " + word + "."
+            mutation = name_controls.transpose(text, group)
+            start = len(lab.utf16(prefix)) // 2
+            self.assertEqual(mutation, (prefix + target + " " + word + ".",
+                                        start, start + len(word)))
+            old = [("S", start, len(word), ())]
+            good = [("S", start, len(word), ("bad", word))]
+            result = name_controls.probe(text, mutation, old, good)
+            self.assertEqual(result, dict(probes=1, detected=1, newly_flagged=0, first=0, any=1))
+            other = [("S", start, len(word), (word,))]
+            result = name_controls.probe(text, mutation, [], other)
+            self.assertEqual((result["first"], result["newly_flagged"]), (1, 1))
+            self.assertEqual(name_controls.probe(text, mutation, [], [
+                ("S", start + len(word) + 1, len(word), (word,))
+            ])["detected"], 0)
+        self.assertIsNone(name_controls.transpose("A red-hot pan.", "compound"))
+        self.assertIsNone(name_controls.transpose("We met Anna today.", "capital"))
 
     def test_yo_control_is_separate_from_both_ranked_pools(self):
         phrases = ["Стол стоял возле тёмно-синей двери.",

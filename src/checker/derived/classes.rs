@@ -322,6 +322,9 @@ pub(in crate::checker) fn licensed(
     if super::roles::licensed(stem, tail, left, right, previous, head, attribute) {
         return true;
     }
+    if super::productivity::licensed(lex, stem, tail, left, right, previous, next) {
+        return true;
+    }
 
     if cardinal {
         // Multiples of a fractional unit take plural agreement. An

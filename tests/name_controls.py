@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from compare_lt import request, signature
+from compare_lt import repair, request, signature
 import context_lab as lab
 from external import key
 from word_audit import DIRECTIONS
@@ -92,9 +92,12 @@ def samples(lang, raw, count=120, *, yo_count=0):
     return result
 
 
+BLOCKS = tuple(range(1, 8))
+
+
 def draw(lang, raw, number=1):
     """Keep older draws reproducible: reserve all earlier forms in rank order."""
-    if number not in (1, 2, 3, 4, 5):
+    if number not in BLOCKS:
         raise ValueError("unknown sample")
     complete = samples(lang, raw, 120 * number,
                        yo_count=120 * max(0, number - 3) if lang == "ru" else 0)
@@ -124,6 +127,39 @@ def ledger(text, group, responses):
                "on_form": bool(on_form), "engines": sorted(seen[item])}, first
 
 
+def transpose(text, group):
+    """One reversible interior swap, never across a boundary or the hyphen."""
+    form = selected_form(text, group)
+    if form is None:
+        raise ValueError("missing selection")
+    candidates = []
+    for part in re.finditer(r"[^\W\d_]{4,}", form[0]):
+        start, end = form.start() + part.start(), form.start() + part.end()
+        for pos in range(start + 1, end - 2):
+            if text[pos] != text[pos+1]:
+                changed = text[:pos] + text[pos+1] + text[pos] + text[pos+2:]
+                candidates.append((key(changed), changed))
+    if not candidates:
+        return None
+    # Keep the original span even if the swap changes eligibility (e.g. ё).
+    return (min(candidates)[1], len(utf16(text[:form.start()])) // 2,
+            len(utf16(text[:form.end()])) // 2)
+
+
+def probe(text, mutation, original, changed):
+    """An alert that was already there does not count as a new detection."""
+    edited, start, end = mutation
+
+    def hit(rows):
+        return any(size and pos < end and start < pos + size
+                   for _, pos, size, *_ in rows)
+
+    rank = repair(edited, text, start, end, changed)
+    return dict(probes=1, detected=int(hit(changed)),
+                newly_flagged=int(hit(changed) and not hit(original)),
+                first=int(rank == 2), any=int(rank > 0))
+
+
 def evaluate(lang, data, args):
     ports = args.reference_port, args.baseline_port, args.candidate_port
     if len(set(ports)) != 3 or not all(0 < p <= 65535 for p in ports):
@@ -133,9 +169,15 @@ def evaluate(lang, data, args):
         for i, text in enumerate(texts, 1):
             responses = {}
             previous = Counter()
+            mutation = transpose(text, group) if args.swaps else None
             for engine, port in zip(("lt", "before", "after"), ports):
                 hits = signature(text, request(port, lang, text, engine == "lt"))
                 responses[engine] = hits
+                if mutation:
+                    edited = mutation[0]
+                    changed = signature(edited, request(port, lang, edited, engine == "lt"))
+                    for name, value in probe(text, mutation, hits, changed).items():
+                        counts[engine + "_swap_" + name] += value
                 counts[engine + "_alerted"] += bool(hits)
                 counts[engine + "_messages"] += len(hits)
                 for location, count in location_counts(text, group, hits).items():
@@ -159,12 +201,14 @@ if __name__ == "__main__":
     source.add_argument("--download", action="store_true")
     source.add_argument("--archives", type=Path)
     split = parser.add_mutually_exclusive_group()
-    split.add_argument("--sample", type=int, choices=(1, 2, 3, 4, 5), default=1,
-                       help="block of 120 forms per group; 4 and 5 include a Russian ё control")
+    split.add_argument("--sample", type=int, choices=BLOCKS, default=1,
+                       help="block of 120 forms per group; from 4 also a Russian ё control")
     split.add_argument("--next", action="store_const", const=2, dest="sample",
                        help="alias for --sample 2")
     parser.add_argument("--ledger", action="store_true",
                         help="include per-alert coordinates and IDs, never text or suggestions")
+    parser.add_argument("--swaps", action="store_true",
+                        help="measure recovery of interior transpositions separately")
     for name in ("reference", "baseline", "candidate"):
         parser.add_argument("--" + name + "-port", required=True, type=int)
     options = parser.parse_args()

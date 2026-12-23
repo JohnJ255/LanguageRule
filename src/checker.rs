@@ -102,6 +102,7 @@ pub struct Checker {
     /// Скомпилированные XML-правила и статистика их загрузки.
     pub grammar: Grammar,
     speller: Speller,
+    name_parts: entities::NameParts,
     messages: HashMap<String, String>,
 }
 
@@ -148,6 +149,7 @@ impl Checker {
         Self {
             grammar,
             speller,
+            name_parts: Default::default(),
             lexicon,
             messages: HashMap::new(),
         }
@@ -193,6 +195,7 @@ impl Checker {
             lexicon,
             grammar,
             speller: Speller::load(root, lang)?,
+            name_parts: entities::NameParts::load(root, lang)?,
             messages,
         })
     }
@@ -627,7 +630,10 @@ impl Checker {
                     vec![title(t.raw)],
                 );
             }
-            if !ru && matches!(t.lower.as_str(), "a" | "an") {
+            if !ru
+                && matches!(t.lower.as_str(), "a" | "an")
+                && !crate::tokens::letter_label(tokens, i)
+            {
                 if let Some(n) = next.filter(|n| valid_word(n.raw)) {
                     let Some(sound) = crate::native::vowel_sound(n) else {
                         continue;
@@ -848,6 +854,8 @@ impl Checker {
             // Only alternatives are cached; the same token may be a name
             // here but a misspelling outside this particular group.
             if entities.protects(i, t, &self.lexicon, &replacements)
+                || (self.name_parts.protects(text, tokens, i, ru, &replacements)
+                    && !self.speller.forbidden(&w))
                 || orthography::name(text, tokens, i, &self.lexicon, &replacements)
                 || (geography::local_place(text, tokens, i, ru, &replacements)
                     && !self.speller.forbidden(&w))

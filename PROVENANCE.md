@@ -105,8 +105,15 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 * Russian compound model: independently authored morphological constraints
   and a small vocabulary of colour terms. Normative references:
   [adjective spelling](https://gramota.ru/biblioteka/spravochniki/pravila-russkoy-orfografii-i-punktuatsii/imena-prilagatelnye-2200),
-  [appositions](https://gramota.ru/spravka/vopros/311265).
+  [appositions](https://gramota.ru/spravka/vopros/311265),
+  [paired forms](https://orthographia.ru/orfograf_uk.php?oid=5108).
   No extracted reference corpus or normative text is included.
+* The English derivation checks, name-component index, local syntactic
+  relations and synthetic regression cases are original LGPL-2.1-or-later
+  code. Behavioral comparisons:
+  [English speller](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/java/org/languagetool/rules/en/AbstractEnglishSpellerRule.java)
+  and [component checks](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/spelling/morfologik/MorfologikSpellerRule.java)
+  in LT 6.8. No Java source or generated index is included.
 * Keep data replaceable. Do not include ambiguous assets. Check project name availability,
   author metadata, all history, notices and source availability before release.
 * CI references [actions/checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)
@@ -253,7 +260,9 @@ The [human edits test](tests/natural.py) and [later draws](tests/eighth.py)
 reserve previous samples before selecting additional records. Later
 injections use disjoint RLC-GEC and WikiEdits targets instead of FLORES-200.
 Scaling, shape and word-choice controls use the Tatoeba exports only for
-local evaluation. Test directions come from our own rules. The optional
+local evaluation. The optional `name_controls.py --swaps` creates
+single transpositions in memory only. Neither altered sentences nor
+their corrections are distributed. Test directions come from our own rules. The optional
 [XML comparison](tests/xml_default.py) reads a local import and uses
 only loopback HTTP. The [metrics](docs/metrics.md) contain aggregate
 counts, not sentences, annotations or server responses.
@@ -294,7 +303,12 @@ against [the license](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).
 
 Контрольные суммы SHA-256 текстовых ресурсов для индекса имён внутри архива 6.8.
 Пути указаны относительно `org/languagetool/resource/`. Списки не копируются
-в репозиторий; словарь в памяти создаётся при загрузке английской орфографии.
+в репозиторий. При загрузке английской орфографии создаётся индекс фраз,
+а для полной проверки — также индекс ролей компонентов (имя, фамилия,
+географическое название). Для русского пакета общий список
+`spelling_global.txt`, установленный в каталоге `en/`, необязателен.
+Сам по себе морфологический анализ его не загружает. Индексы существуют
+только в памяти; этот способ импорта не снимает ограничений на распространение.
 
 * `en/multiwords.txt` — `969a01138b389c71500606bed85f2330426a4bb8ae30c31215afc124bce6bd17`
 * `en/specific_case.txt` — `aa82462f1dcdee4afa873e818911aab45b88f8edda0b830b295b3c416cfce53f`

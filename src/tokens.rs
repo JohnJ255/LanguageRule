@@ -10,7 +10,10 @@ mod evidence;
 mod groups;
 mod nominals;
 mod partitives;
+mod relations;
 mod subjects;
+
+pub(crate) use relations::{letter_label, unrelated_predicate};
 
 // A preposition or coordination licenses a negated attribute only when
 // the possessive actually begins a complete NP with a distinct head.
@@ -142,6 +145,25 @@ fn native_tokens<'a>(
     };
     for m in regex.find_iter(text) {
         let raw = m.as_str();
+        if lex.lang == Language::English
+            && m.start() == end
+            && matches!(&*result, [.., det, dot] if dot.raw == "." && dot.space
+                && (det.has("DT") || det.has("PRP$")))
+            && raw.bytes().all(|b| b.is_ascii_digit())
+        {
+            // A leading decimal point after a determiner belongs to the
+            // quantity, not a sentence terminator or a new cardinal.
+            let decimal = result.last_mut().unwrap();
+            decimal.end = m.end();
+            decimal.raw = &text[decimal.start..m.end()];
+            decimal.lower = decimal.raw.to_owned();
+            decimal.readings = vec![Reading {
+                lemma: decimal.raw.to_owned(),
+                pos: "CD".into(),
+            }];
+            end = m.end();
+            continue;
+        }
         if raw.starts_with(['\'', '`']) && raw.contains("..") {
             result.push(Token {
                 raw,
@@ -884,6 +906,7 @@ fn native_tokens<'a>(
         subjects::disambiguate(&mut result);
         nominals::disambiguate(&mut result);
         evidence::disambiguate(&mut result);
+        relations::disambiguate(&mut result);
     }
     if with_chunks {
         chunks(&mut result, lex.lang);
@@ -1069,7 +1092,8 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 || t.has("CD")
                 || groups::compound_modifier(ts, i, i))
         {
-            let mut head = nominals::possessive(&ts[..i], &ts[i..]);
+            let mut head =
+                nominals::possessive(&ts[..i], &ts[i..]).or_else(|| relations::nominal_head(ts, i));
             let limit = if head.is_some() { 0 } else { 32 };
             for (k, t) in ts[i..].iter().take(limit).enumerate() {
                 if k > 0 && t.first {
