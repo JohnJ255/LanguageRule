@@ -71,6 +71,33 @@ class Lab(unittest.TestCase):
         with self.assertRaises(ValueError):
             name_controls.location_counts("No compound here.", "compound", [])
 
+    def test_ledger_separates_conflicts_and_preserves_all_alerts_without_text(self):
+        text = "🙂 The plum-red kite flew."
+        same = ("SPELL", 7, 8, ("plum red", "plum"))
+        other = ("SPELL", 7, 8, ("plump red",))
+        end = ("STYLE", 21, 4, ())
+        responses = {"before": [same, same], "after": [other, end],
+                     "lt": [end, (*same[:3], ("plum red",))]}
+        entries = list(name_controls.ledger(text, "compound", responses))
+        self.assertEqual(entries, list(name_controls.ledger(
+            text, "compound", dict(reversed(list(responses.items()))))))
+        self.assertEqual(len(entries), 4)
+        self.assertEqual(Counter(k for row, _ in entries for k in row["engines"]),
+                         Counter({k: len(v) for k, v in responses.items()}))
+        self.assertEqual([row["on_form"] for row, _ in entries], [True, True, True, False])
+        self.assertEqual(entries[0][0]["engines"], ["before", "lt"])
+        self.assertNotIn("plum", repr([row for row, _ in entries]))
+
+    def test_shape_samples_reserve_all_earlier_blocks(self):
+        with patch.object(name_controls, "samples", side_effect=lambda l, r, n: {
+                "capital": list(range(n)), "compound": list(range(n))}):
+            slices = [name_controls.draw("en", b"", i) for i in (1, 2, 3)]
+            for group in ("compound", "capital"):
+                self.assertTrue(all(len(d[group]) == 120 for d in slices))
+                self.assertEqual([n for d in slices for n in d[group]], list(range(360)))
+            with self.assertRaises(ValueError):
+                name_controls.draw("en", b"", 0)
+
     def test_transfer_includes_two_distinct_contexts_for_each_direction(self):
         controls = dict(eighth.controls())
         for lang in ("ru", "en"):

@@ -219,6 +219,13 @@ pub(super) fn title_before(prev: &Token, earlier: Option<&Token>, ru: bool) -> b
                 | "Countess"
                 | "Prince"
                 | "Princess"
+                | "King"
+                | "Queen"
+                | "Emperor"
+                | "Empress"
+                | "Pharaoh"
+                | "Sultan"
+                | "President"
                 | "Captain"
                 | "Admiral"
                 | "General"
@@ -461,6 +468,7 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
         || !(noun.bytes().all(|b| b.is_ascii_lowercase()) || titled(noun, false))
         || !speller.accepts(noun)
         || !speller.accepts(participle)
+        || speller.forbidden(word)
     {
         return false;
     }
@@ -476,6 +484,9 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // not any combination of attested words ("three-days" stays visible).
     let tail = lex.analyze(participle);
     let left = noun.to_ascii_lowercase();
+    if super::derived::licensed(&left, participle, &base, &tail, None, Some(head)) {
+        return true;
+    }
     // A multiplier must introduce a frequency, not a duration or
     // arbitrary adverb. Both readings are independently attested.
     if matches!(left.as_str(), "once" | "twice" | "thrice")

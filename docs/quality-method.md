@@ -144,14 +144,25 @@ docker build --target evaluation-reader -t proof-gec-reader:1.4.4 .
 python3 -B tests/eighth.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --next --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 3 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
 
 В `name_controls.py` форма — первое подходящее написание, с учётом
-регистра. Параметр `--next` берёт следующие 120 форм в каждой группе.
+регистра. Параметр `--sample 1|2|3` выбирает непересекающиеся блоки по
+120 форм в каждой группе; `--next` равнозначен `--sample 2`.
 Для каждого замечания отдельно учитывается пересечение с выбранной
 формой, а не просто наличие в тексте дефиса или заглавной буквы.
+`--ledger` выводит ключ «блок:язык:группа:фраза:замечание» (нумерация с 1),
+правило, смещение и длину в UTF-16 и список движков. Объединяются только
+совпадения диапазона, ID и первого варианта замены. Дубли одного движка
+остаются отдельными строками. Текст и варианты не выводятся. Для проверки
+возьмите исходную строку из `draw` и посмотрите первый вариант в `ledger`
+локально. Сначала оцените необходимость правки без названия движка, затем
+пригодность первой замены. Отделяйте ложные тревоги от необязательных
+рекомендаций и неоднозначных мест. Разбор замечаний не измеряет пропуски.
+
 В `independent_corpus.py` используются параллельные тексты Википедии
 из PUD. Проверяются все формы по написанию, не по синтаксической
 разметке. Отдельный опыт — удаление внутренней буквы в одном слове;

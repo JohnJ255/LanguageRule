@@ -81,16 +81,49 @@ def samples(lang, raw, count=120):
     return result
 
 
+def draw(lang, raw, number=1):
+    """Keep older draws reproducible: reserve all earlier forms in rank order."""
+    if number not in (1, 2, 3):
+        raise ValueError("unknown sample")
+    complete = samples(lang, raw, 120 * number)
+    return {group: texts[-120:] for group, texts in complete.items()}
+
+
+def ledger(text, group, responses):
+    """Align identical decisions without ever hiding duplicates.
+
+    Different ranges, IDs or first suggestions require separate judgments.
+    The caller can inspect a decision in memory, but only its coordinates
+    and rule ID may be included in the summary on stdout.
+    """
+    seen = {}
+    for engine, hits in responses.items():
+        copies = Counter()
+        for hit in hits:
+            rule, pos, length, choices = hit[:4]
+            first = choices[:1]
+            item = rule, pos, length, tuple(first)
+            copies[item] += 1
+            seen.setdefault((*item, copies[item]), []).append(engine)
+    for item in sorted(seen, key=lambda k: (k[1], k[2], k[0], k[3], k[4])):
+        rule, pos, length, first, _ = item
+        on_form = location_counts(text, group, [(rule, pos, length)])["on_form"]
+        yield {"offset": pos, "length": length, "rule": rule,
+               "on_form": bool(on_form), "engines": sorted(seen[item])}, first
+
+
 def evaluate(lang, data, args):
     ports = args.reference_port, args.baseline_port, args.candidate_port
     if len(set(ports)) != 3 or not all(0 < p <= 65535 for p in ports):
         raise ValueError("use distinct loopback ports")
     for group, texts in data.items():
         counts = Counter()
-        for text in texts:
+        for i, text in enumerate(texts, 1):
+            responses = {}
             previous = Counter()
             for engine, port in zip(("lt", "before", "after"), ports):
                 hits = signature(text, request(port, lang, text, engine == "lt"))
+                responses[engine] = hits
                 counts[engine + "_alerted"] += bool(hits)
                 counts[engine + "_messages"] += len(hits)
                 for location, count in location_counts(text, group, hits).items():
@@ -101,6 +134,10 @@ def evaluate(lang, data, args):
                 if engine == "after":
                     counts["added"] += sum((selected - previous).values())
                     counts["removed"] += sum((previous - selected).values())
+            if args.ledger:
+                for j, (entry, _) in enumerate(ledger(text, group, responses), 1):
+                    row = f"{args.sample}:{lang}:{group}:{i}:{j}"
+                    print("review", row, json.dumps(entry, sort_keys=True))
         print("shapes", lang, group, len(texts), json.dumps(counts), flush=True)
 
 
@@ -109,10 +146,15 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--download", action="store_true")
     source.add_argument("--archives", type=Path)
-    parser.add_argument("--next", action="store_true", help="evaluate the next 120 forms per group")
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument("--sample", type=int, choices=(1, 2, 3), default=1,
+                       help="non-overlapping block of 120 forms per group")
+    split.add_argument("--next", action="store_const", const=2, dest="sample",
+                       help="alias for --sample 2")
+    parser.add_argument("--ledger", action="store_true",
+                        help="include per-alert coordinates and IDs, never text or suggestions")
     for name in ("reference", "baseline", "candidate"):
         parser.add_argument("--" + name + "-port", required=True, type=int)
     options = parser.parse_args()
     for code in ("ru", "en"):
-        data = samples(code, lab.verified(code, options.archives), 240 if options.next else 120)
-        evaluate(code, {group: texts[-120:] for group, texts in data.items()}, options)
+        evaluate(code, draw(code, lab.verified(code, options.archives), options.sample), options)

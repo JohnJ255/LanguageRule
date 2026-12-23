@@ -145,7 +145,23 @@ impl<'a> Mentions<'a> {
                         "плечо",
                     ],
                 );
-        let object = object || personal;
+        // A call can put the person after the destination ("позвали
+        // к телефону ..."). The prepositional phrase alone is not enough.
+        let summoned = i >= 3
+            && ts[i - 2].lower == "к"
+            && matches!(
+                ts[i - 1].raw,
+                "телефону" | "микрофону" | "доске" | "трибуне"
+            )
+            && spaced(text, &ts[i - 3..=i])
+            && ts[i - 3].readings.iter().any(|r| {
+                r.pos.starts_with("VB:Past:")
+                    && matches!(
+                        r.lemma.as_str(),
+                        "позвать" | "вызвать" | "попросить" | "пригласить"
+                    )
+            });
+        let object = object || personal || summoned;
         if !governed && !object && anchor.is_none() {
             return;
         }

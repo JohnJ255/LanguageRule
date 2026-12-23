@@ -1,8 +1,10 @@
 //! Request-local negative index for the immutable grammar pass. A failed
 //! mandatory first part costs exactly one step of Pattern::extend. Only
 //! that failure is reusable: the tail always sees the actual position.
-use super::{Pattern, Predicate, Result, Test, Token};
+use super::{Part, Pattern, Predicate, Result, Test, Token};
 use std::{borrow::Cow, collections::HashMap};
+
+mod finite;
 
 #[derive(Default)]
 pub(super) struct Starts<'a> {
@@ -49,6 +51,25 @@ fn alternatives(re: &str) -> Option<&str> {
     .then_some(body)
 }
 
+// Compile once, not on every document. Keeping a single string avoids an
+// allocation per word in the persistent rule set. The expansion grammar
+// never emits a literal '|'. Preserve the ordinary linear fallback for
+// unsupported regexes, negation, optional starts and alternate first tests.
+pub(super) fn keys(first: &Part) -> Option<Box<str>> {
+    let p = first.tests.first()?;
+    if first.min == 0 || (!first.all && first.tests.len() != 1) || p.negate || p.reference.is_some()
+    {
+        return None;
+    }
+    let Test::Regex(re) = &p.word else {
+        return None;
+    };
+    if let Some(words) = alternatives(re.as_str()) {
+        return Some(words.to_lowercase().into_boxed_str());
+    }
+    finite::expand(re.as_str())
+}
+
 // A conservative necessary condition, never a replacement for the regex.
 // Look only at leading ASCII letters, keep non-ASCII initials (including
 // Unicode simple folds such as the Kelvin sign), and decline nested choices.
@@ -89,9 +110,12 @@ fn record<K: Eq + std::hash::Hash>(index: &mut HashMap<K, Vec<usize>>, key: K, i
 
 impl<'a> Starts<'a> {
     pub(super) fn new(ts: &'a [Token]) -> Self {
-        if ts.len() < 48 {
+        if ts.len() < 8 {
             return Self::default();
         }
+        // Word lookups benefit even a sentence with few repeated words.
+        // Grouping and probing all distinct tags need a longer document.
+        let full = ts.len() >= 48;
         let mut lookup = HashMap::new();
         let mut groups = Vec::<Vec<usize>>::new();
         let mut heads = HashMap::new();
@@ -123,13 +147,18 @@ impl<'a> Starts<'a> {
             };
             for r in t.readings.iter().chain(extra) {
                 add(&r.lemma);
-                record(&mut tags, r.pos.as_str(), i);
+                if full {
+                    record(&mut tags, r.pos.as_str(), i);
+                }
             }
             if t.lower != t.raw {
                 add(&t.lower);
                 // A language pack may normalize the surface independently
                 // of Unicode lowercase. Literal tests inspect that value.
                 record(&mut forms, Cow::Borrowed(t.lower.as_str()), i);
+            }
+            if !full {
+                continue;
             }
             if t.readings.is_empty() || t.original_readings().is_empty() {
                 record(&mut tags, "UNKNOWN", i);
@@ -169,7 +198,7 @@ impl<'a> Starts<'a> {
         }
     }
 
-    fn indexed(&mut self, p: &Predicate, limit: usize) -> bool {
+    fn indexed(&mut self, p: &Predicate, keys: Option<&str>, limit: usize) -> bool {
         if !p.negate && p.reference.is_none() {
             let mut include = |word: &str| {
                 if let Some(indices) = self.forms.get(word) {
@@ -183,9 +212,9 @@ impl<'a> Starts<'a> {
             match &p.word {
                 Test::Literal(s, false) => return include(s),
                 Test::Literal(s, true) => return include(&folded(s)),
-                Test::Regex(re) => {
-                    if let Some(words) = alternatives(re.as_str()) {
-                        if !words.split('|').all(|word| include(&folded(word)))
+                Test::Regex(_) => {
+                    if let Some(words) = keys {
+                        if !words.split('|').all(include)
                             || self.candidates.len() + self.other_folds.len() > limit
                         {
                             return false;
@@ -216,7 +245,7 @@ impl<'a> Starts<'a> {
                 return true;
             }
         }
-        if p.negate_tag || matches!(p.tag, Test::Any) {
+        if self.tags.is_empty() || p.negate_tag || matches!(p.tag, Test::Any) {
             return false;
         }
         if let Test::Literal(tag, true) = &p.tag {
@@ -250,12 +279,12 @@ impl<'a> Starts<'a> {
             return Ok(None);
         }
         self.candidates.clear();
-        if !self.tags.is_empty()
+        if !self.forms.is_empty()
             // A neighbour can exclude a candidate but never turn a
             // failed word/tag into a match. One conjunct is necessary;
             // one arm of a disjunction is not.
             && (first.tests.len() == 1 || first.all)
-            && self.indexed(&first.tests[0], ts.len() / 4)
+            && self.indexed(&first.tests[0], pattern.start_keys.as_deref(), ts.len() / 4)
         {
             self.candidates.sort_unstable();
             self.candidates.dedup();
@@ -294,6 +323,52 @@ mod tests {
     use crate::{tokenize, Lexicon};
 
     #[test]
+    fn finite_keys_preserve_unicode_clitics_and_work_on_short_and_long_inputs() {
+        for size in [32, 96] {
+            let mut ts = Vec::new();
+            for (i, raw) in ["n’t", "N'T", "teſt", "Kite", "Ёлка", "мёд", "med", "an"]
+                .into_iter()
+                .chain(std::iter::repeat("filler"))
+                .take(size)
+                .enumerate()
+            {
+                let mut token = Token::capture(raw, i * 8, i * 8 + raw.len());
+                token.lower = raw.to_lowercase().replace('’', "'");
+                ts.push(token);
+            }
+            let mut starts = Starts::new(&ts);
+            for (body, expected) in [
+                ("n't|no(t)?", 2),
+                ("te(st|am)s?", 1),
+                ("(ki|si)te", 1),
+                ("[её]лк[аи]|м[её]д", 2),
+                ("an?|the", 1),
+            ] {
+                let xml = format!(r#"<pattern><token regexp="yes">{body}</token></pattern>"#);
+                let pat = Pattern::parse(
+                    Document::parse(&xml).unwrap().root_element(),
+                    &mut Cache::new(),
+                )
+                .unwrap();
+                assert!(pat.start_keys.is_some(), "{body}");
+                let mut budget = 1000;
+                let candidates = starts.sparse(&pat, &ts, &mut budget).unwrap().unwrap();
+                let search = |indices: &[usize], mut cost: usize| {
+                    let paths: Vec<_> = indices
+                        .iter()
+                        .filter_map(|&i| pat.find(&ts, i, &mut cost).unwrap())
+                        .collect();
+                    (paths, cost)
+                };
+                let all: Vec<_> = (0..ts.len()).collect();
+                let exhaustive = search(&all, 1000);
+                assert_eq!(exhaustive.0.len(), expected, "{body}");
+                assert_eq!(search(candidates, budget), exhaustive, "{body}");
+            }
+        }
+    }
+
+    #[test]
     fn full_keys_keep_nonstandard_folds_and_either_snapshot_but_not_distant_exceptions() {
         let lex = Lexicon::from_tsv("моря\tморе\tN\nморя\tморить\tV\n").unwrap();
         let text = format!("{}моря и Моря. ЧАЙ. teſt. small. tea.", "река ".repeat(70));
@@ -307,6 +382,7 @@ mod tests {
         for part in [
             r#"<token inflected="yes">морить</token>"#,
             r#"<token inflected="yes" regexp="yes">море|чай</token>"#,
+            r#"<token inflected="yes" regexp="yes">мор(ить|е)|ча[йи]</token>"#,
             r#"<token case_sensitive="yes">Моря</token>"#,
             r#"<token regexp="yes">test|tea</token>"#,
             r#"<token>моря<exception scope="next">и</exception></token>"#,

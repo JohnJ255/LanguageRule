@@ -3,6 +3,9 @@
 use super::orthography::titled;
 use crate::{Lexicon, Speller, Token};
 
+mod classes;
+pub(super) use classes::licensed;
+
 pub(super) enum Decision {
     Accept,
     Correct(String),
@@ -50,19 +53,35 @@ pub(super) fn classify(
     if base.len() < 3
         || tail.len() < 3
         || !(base.bytes().all(|b| b.is_ascii_lowercase()) || titled(base, false))
-        || !tail.bytes().all(|b| b.is_ascii_lowercase())
+        || !(tail.bytes().all(|b| b.is_ascii_lowercase())
+            || titled(base, false) && titled(tail, false))
         || base.eq_ignore_ascii_case(tail)
-        || !speller.accepts(base)
         || speller.forbidden(word)
     {
+        return Unknown;
+    }
+    let left_known = speller.accepts(base);
+    let right_known = speller.accepts(tail);
+    if left_known != right_known {
+        if let Some(word) = classes::repair(lex, speller, base, tail, left_known) {
+            return Correct(word);
+        }
+    }
+    if !left_known {
         return Unknown;
     }
     let key = base.to_ascii_lowercase();
     let stem = key.as_str();
     let left = lex.analyze(stem);
+    if right_known && tail.eq_ignore_ascii_case("general") && classes::office(&left) {
+        return Accept;
+    }
+    if tail.starts_with(char::is_uppercase) {
+        return Unknown;
+    }
     let noun = left.iter().any(|r| common(&r.pos));
     let head = next.is_some_and(|n| n.has("NN") && !n.has("NNP"));
-    if !speller.accepts(tail) {
+    if !right_known {
         // A dictionary rejection in the selected locale takes priority
         // over productive syntax. Offer a US form only if independently
         // attested and the following noun supports an attributive reading.
@@ -86,7 +105,15 @@ pub(super) fn classify(
     let adj = right.iter().any(|r| r.pos == "JJ");
     let past = right.iter().any(|r| r.pos == "VBN");
     let cardinal = left.iter().any(|r| r.pos == "CD");
-    if stem.ends_with("ly") && left.iter().any(|r| r.pos == "RB") {
+    if licensed(stem, tail, &left, &right, previous, next) {
+        return Accept;
+    }
+    // "early" has both adjective and adverb readings. Only allow its
+    // adjectival use in the bounded seasonal pattern below.
+    if stem.ends_with("ly")
+        && left.iter().any(|r| r.pos == "RB")
+        && !(stem == "early" && period(tail))
+    {
         if head && past && !left.iter().any(|r| r.pos.starts_with("JJ")) {
             return Correct(format!("{base} {tail}"));
         }
@@ -113,6 +140,12 @@ pub(super) fn classify(
                     || matches!(
                         tail,
                         "care"
+                            | "belief"
+                            | "censorship"
+                            | "discovery"
+                            | "image"
+                            | "restraint"
+                            | "sacrifice"
                             | "harm"
                             | "help"
                             | "respect"
@@ -177,8 +210,14 @@ pub(super) fn classify(
                 && matches!(
                     stem,
                     "ankle" | "floor" | "knee" | "shoulder" | "waist" | "wrist"
-                )
-            || tail == "spirited" && adj && left.iter().any(|r| r.pos == "JJ"))
+                ))
+        || tail == "spirited"
+            && adj
+            && left.iter().any(|r| r.pos == "JJ")
+            && (linked
+                || head
+                || next.is_some_and(|n| n.lower == "than")
+                || matches!(prev, "how" | "so" | "rather" | "very" | "too" | "quite"))
     {
         return Accept;
     }
@@ -251,30 +290,35 @@ pub(super) fn classify(
     }
     if singular
         && left.iter().any(|r| r.pos == "JJ")
-        && matches!(
-            (stem, tail),
-            (
-                "low" | "high" | "middle" | "upper",
-                "income" | "class" | "price" | "level"
-            ) | (
-                "early" | "late" | "mid",
-                "spring"
-                    | "summer"
-                    | "fall"
-                    | "autumn"
-                    | "winter"
-                    | "morning"
-                    | "afternoon"
-                    | "evening"
-                    | "night"
-            ) | ("full" | "whole" | "upper" | "lower", "body")
-                | ("whole", "grain" | "wheat" | "milk" | "food")
-                | ("front" | "back", "row" | "seat" | "page" | "door")
-        )
+        && (matches!(stem, "early" | "late" | "mid") && period(tail)
+            || matches!(
+                (stem, tail),
+                (
+                    "low" | "high" | "middle" | "upper",
+                    "income" | "class" | "price" | "level"
+                ) | ("full" | "whole" | "upper" | "lower", "body")
+                    | ("whole", "grain" | "wheat" | "milk" | "food")
+                    | ("front" | "back", "row" | "seat" | "page" | "door")
+            ))
     {
         return Accept;
     }
     Unknown
+}
+
+fn period(tail: &str) -> bool {
+    matches!(
+        tail,
+        "spring"
+            | "summer"
+            | "fall"
+            | "autumn"
+            | "winter"
+            | "morning"
+            | "afternoon"
+            | "evening"
+            | "night"
+    )
 }
 
 // In split four-part modifiers both pieces are usually flagged and

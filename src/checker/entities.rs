@@ -7,6 +7,7 @@ use super::orthography::{
 use crate::{Language, Lexicon, Token};
 use std::collections::HashMap;
 
+pub(super) mod english;
 mod invariant;
 
 #[derive(Clone, Copy)]
@@ -22,6 +23,7 @@ enum Evidence {
     Initial,
     LinkedInitial,
     FullName,
+    Regnal,
     Qualified,
     Invariant(invariant::Anchor),
 }
@@ -223,6 +225,13 @@ impl Mentions {
             if !ru && !accented_name && marks[i].is_none() && qualified_name(text, tokens, i) {
                 marks[i] = Some(Evidence::Qualified);
             }
+            if !ru && marks[i].is_none() && length >= 5 {
+                if english::regnal(text, tokens, i) {
+                    marks[i] = Some(Evidence::Regnal);
+                } else if english::accented_given(text, tokens, i) {
+                    marks[i] = Some(Evidence::Initial);
+                }
+            }
             let indeclinable =
                 ru && native && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
             if !native || length < 5 && !indeclinable && (ru || t.raw.is_ascii()) {
@@ -280,6 +289,10 @@ impl Mentions {
                                 | "invite"
                                 | "appoint"
                                 | "thank"
+                                | "join"
+                                | "welcome"
+                                | "accompany"
+                                | "escort"
                                 | "встретить"
                                 | "видеть"
                                 | "увидеть"
@@ -365,10 +378,27 @@ impl Mentions {
         if matches!(evidence, Evidence::Qualified) {
             return distant(t.raw, choices);
         }
+        if matches!(evidence, Evidence::Regnal) {
+            let lower: Vec<_> = t.lower.chars().collect();
+            return choices
+                .iter()
+                .all(|s| !near(&lower, s) || english::split(t.raw, s));
+        }
         let repeated_accent = lex.lang == Language::English
             && matches!(evidence, Evidence::Repeated | Evidence::AccentedRoles)
             && !t.raw.is_ascii();
-        if matches!(evidence, Evidence::Initial | Evidence::LinkedInitial) || repeated_accent {
+        let titled_accent = lex.lang == Language::English
+            && matches!(evidence, Evidence::Title)
+            && !t.raw.is_ascii()
+            && choices.iter().any(|s| {
+                s.is_ascii()
+                    && s.len() == t.raw.chars().count()
+                    && lex.analyze(s).iter().any(|r| r.pos == "NNP")
+            });
+        if matches!(evidence, Evidence::Initial | Evidence::LinkedInitial)
+            || repeated_accent
+            || titled_accent
+        {
             // A known name may be stored without its accent. Retain alerts
             // for transpositions, deleted/doubled letters and other close
             // candidates that would also change an ASCII letter.
@@ -649,8 +679,12 @@ fn full_name(text: &str, ts: &[Token], i: usize) -> bool {
 
 fn weak_corrections(lex: &Lexicon, t: &Token, choices: &[String]) -> bool {
     let lower: Vec<_> = t.lower.chars().collect();
+    // Competing boundaries inside a surname do not confirm a missing
+    // space. A single split or an actual letter edit is still actionable.
+    let ambiguous_split =
+        lower.len() >= 6 && choices.iter().filter(|s| english::split(t.raw, s)).count() >= 2;
     choices.iter().all(|s| {
-        if !near(&lower, s) {
+        if !near(&lower, s) || ambiguous_split && english::split(t.raw, s) {
             return true;
         }
         // Preserve insertions, omissions, swaps and plausible alternatives

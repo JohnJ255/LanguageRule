@@ -49,6 +49,7 @@ fn colour(lemma: &str) -> bool {
             | "золотой"
             | "серебряный"
             | "коричневый"
+            | "карий"
             | "рыжий"
             | "розовый"
             | "лиловый"
@@ -216,9 +217,98 @@ fn compatible(left: &str, right: &str) -> bool {
         keys.iter()
             .any(|key| left.split(':').any(|x| x == *key) && right.split(':').any(|x| x == *key))
     };
-    let nominal = common(left) && common(right) && shared(&["Sin", "PL"]);
-    let numeral = left.starts_with("NumC:") && right.starts_with("NumC:");
-    (nominal || numeral) && shared(&["Nom", "R", "D", "V", "T", "P", "2R", "2P"])
+    common(left)
+        && common(right)
+        && shared(&["Sin", "PL"])
+        && shared(&["Nom", "R", "D", "V", "T", "P", "2R", "2P"])
+}
+
+// The dictionary distinguishes gendered numerals (одна, две) from
+// those without gender (три). Accusative alone is ambiguous for animacy:
+// both два and трёх can be V, but they cannot form a range together.
+fn approximate(a: &Reading, b: &Reading) -> bool {
+    let number = |r: &Reading| {
+        r.pos.starts_with("NumC:")
+            || r.pos.starts_with("Num:") && matches!(r.lemma.as_str(), "один" | "два" | "полтора")
+    };
+    let Some((left, case)) = a.pos.rsplit_once(':') else {
+        return false;
+    };
+    let Some((right, other)) = b.pos.rsplit_once(':') else {
+        return false;
+    };
+    if case != other {
+        return false;
+    }
+    if number(a) && number(b) {
+        return case != "V" && (left == "NumC" || right == "NumC" || left == right);
+    }
+    let Some(gender) = left
+        .strip_prefix("NN:Inanim:")
+        .and_then(|s| s.strip_suffix(":Sin"))
+    else {
+        return false;
+    };
+    matches!(
+        a.lemma.as_str(),
+        "секунда" | "минута" | "час" | "день" | "неделя" | "месяц" | "год"
+    ) && (b.lemma == "другой" && right.strip_prefix("ADJ:MPR:") == Some(gender)
+        || b.lemma == "два" && right.strip_prefix("Num:") == Some(gender) && case == "Nom")
+}
+
+// Keep the left component fixed only for musical roles and listed
+// compound lemmas. Do not freeze the left noun in declining appositions.
+pub(crate) fn listed_inflection(lex: &Lexicon, speller: &Speller, word: &str) -> bool {
+    let Some((prefix, head)) = word.split_once('-') else {
+        return false;
+    };
+    let fixed = matches!(
+        prefix,
+        "веб"
+            | "колл"
+            | "дресс"
+            | "рок"
+            | "альфа"
+            | "бета"
+            | "гамма"
+            | "стриптиз"
+            | "хот"
+            | "бизнес"
+            | "пресс"
+            | "фитнес"
+            | "арт"
+            | "поп"
+            | "интернет"
+    );
+    if (!fixed && !prefix.ends_with('о')) || head.contains('-') || !speller.accepts(head) {
+        return false;
+    }
+    lex.analyze(head).iter().any(|r| {
+        if matches!(prefix, "рок" | "поп")
+            && r.pos.starts_with("NN:Anim:")
+            && matches!(
+                r.lemma.as_str(),
+                "музыкант"
+                    | "музыкантша"
+                    | "гитарист"
+                    | "барабанщик"
+                    | "певец"
+                    | "певица"
+                    | "исполнитель"
+                    | "исполнительница"
+                    | "вокалист"
+                    | "вокалистка"
+            )
+        {
+            return true;
+        }
+        (if fixed {
+            common(&r.pos)
+        } else {
+            r.pos.starts_with("ADJ:Posit:")
+        }) && head != r.lemma
+            && speller.accepts(&format!("{prefix}-{}", r.lemma))
+    })
 }
 
 fn agrees(left: &[Reading], pos: &str) -> bool {
@@ -256,7 +346,9 @@ pub(crate) fn accepts(lex: &Lexicon, word: &str) -> bool {
         });
     }
     let left = lex.analyze(prefix);
-    right.iter().any(|r| agrees(&left, &r.pos))
+    right
+        .iter()
+        .any(|r| agrees(&left, &r.pos) || left.iter().any(|a| approximate(a, r)))
 }
 
 pub(crate) fn corrections(lex: &Lexicon, speller: &Speller, word: &str) -> Vec<String> {

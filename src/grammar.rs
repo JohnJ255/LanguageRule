@@ -468,6 +468,9 @@ struct Pattern {
     mark: std::ops::Range<usize>,
     raw: bool,
     unify: Vec<Unify>,
+    // Folded, disjunctive keys for a mandatory leading word regex.
+    // The full expression remains the only positive matching test.
+    start_keys: Option<Box<str>>,
 }
 impl Pattern {
     fn parse(n: Element, cache: &mut Cache) -> Result<Self> {
@@ -484,6 +487,7 @@ impl Pattern {
         if result.parts.is_empty() || result.parts.len() > 64 {
             return Err("pattern length");
         }
+        result.start_keys = starts::keys(&result.parts[0]);
         if result.mark.is_empty() {
             result.mark = 0..result.parts.len()
         }

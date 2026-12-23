@@ -736,9 +736,11 @@ impl Checker {
                 || (!ru
                     && w.strip_suffix("'s")
                         .is_some_and(|base| self.speller.accepts(base)))
-                || (ru
-                    && w.contains('-')
-                    && crate::compounds::accepts(&self.lexicon, &w.to_lowercase()))
+                || (ru && w.contains('-') && !self.speller.forbidden(&w) && {
+                    let lower = w.to_lowercase();
+                    crate::compounds::accepts(&self.lexicon, &lower)
+                        || crate::compounds::listed_inflection(&self.lexicon, &self.speller, &lower)
+                })
             {
                 continue;
             }
@@ -870,6 +872,18 @@ impl Checker {
             ranking::order(&self.lexicon, ru, prev, t, next, &mut replacements);
             if !ru {
                 if replacements.is_empty() {
+                    if let Some(name) =
+                        entities::english::surname(text, tokens, i, &self.lexicon, &self.speller)
+                    {
+                        // As for possessives, cache only suggestions and only
+                        // for one stem per bounded misspelling-cache entry.
+                        let choices = possessives
+                            .entry(name.stem)
+                            .or_insert_with(|| self.speller.replacements(name.stem));
+                        if name.permits(&self.lexicon, choices) {
+                            continue;
+                        }
+                    }
                     if let Some(stem) = entities::proprietor(text, tokens, i) {
                         // A misspelled name can have no close alternatives
                         // with the possessive suffix attached. Check both.

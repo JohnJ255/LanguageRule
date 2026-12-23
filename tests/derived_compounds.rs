@@ -42,6 +42,32 @@ fn english_compounds_require_matching_roles_and_preserve_local_repairs() {
         "A low-income family moved here.",
         "The oil-dependent industry shrank.",
         "We tried whole-grain bread.",
+        "Two city-states signed a treaty.",
+        "She studies the nation-state.",
+        "A singer-songwriter performed here.",
+        "We invited three actor-directors.",
+        "The Governor-General spoke.",
+        "The governors-general met.",
+        "We planned a five-country tour.",
+        "He drew a six-continent map.",
+        "A north-south route reopened.",
+        "She designed a mirror-type device.",
+        "The paints are blue-green.",
+        "She wore a lavender-blue dress.",
+        "We left at six-thirty.",
+        "He wrote a five-four time signature.",
+        "They returned to the drive-thru.",
+        "We bought a twelve-pack of soda.",
+        "They had a falling-out.",
+        "Students may self-censor.",
+        "They discussed self-discovery.",
+        "They took an early-spring walk.",
+        "I know how mean-spirited he can be.",
+        "The photo was full-sized.",
+        "This program is test-optional.",
+        "They adopted a three-strike rule.",
+        "He scored a ten-strike.",
+        "The old car was tricked-out.",
     ] {
         let found = issues(text);
         assert!(found.is_empty(), "{text}: {found:?}");
@@ -61,6 +87,22 @@ fn english_compounds_require_matching_roles_and_preserve_local_repairs() {
             "four-room",
         ),
         ("Our dog wore a honey-milk collar.", "honey-milk"),
+        ("The state-city declined.", "state-city"),
+        ("A cat-state moved.", "cat-state"),
+        ("A five-countries treaty failed.", "five-countries"),
+        ("They met two governors-generals.", "governors-generals"),
+        ("The singers-songwriters arrived.", "singers-songwriters"),
+        ("A two-thrity meeting began.", "two-thrity"),
+        ("A bluue-green flag fell.", "bluue-green"),
+        (
+            "We left at six-thirty and counted six-thirty words.",
+            "six-thirty",
+        ),
+        ("A five-country tour needs five-country.", "five-country"),
+        ("A two-county\nmap arrived.", "two-county"),
+        ("An eight-packs package fell.", "eight-packs"),
+        ("She counted a five-strike.", "five-strike"),
+        ("The car was trciked-out.", "trciked-out"),
     ] {
         let found = issues(text);
         let (prefix, _) = text.rsplit_once(word).unwrap();
@@ -78,6 +120,11 @@ fn english_compounds_require_matching_roles_and_preserve_local_repairs() {
         ("state-of the-art", "state-of-the-art", " equipment"),
         ("lemon‑flavour", "lemon‑flavor", " cookies"),
         ("thirty-year old", "thirty-year-old", " carpenter"),
+        ("singer-sognwriter", "singer-songwriter", ""),
+        ("actro-director", "actor-director", ""),
+        ("city-staet", "city-state", ""),
+        ("Governor-Genreal", "Governor-General", ""),
+        ("Govrenor‑General", "Governor‑General", ""),
     ] {
         let prefix = if word.ends_with(" old") {
             "🙂 We saw a "
