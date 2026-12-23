@@ -143,8 +143,21 @@ set -e
 docker build --target evaluation-reader -t proof-gec-reader:1.4.4 .
 python3 -B tests/eighth.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --next --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
+
+В `name_controls.py` форма — первое подходящее написание, с учётом
+регистра. Параметр `--next` берёт следующие 120 форм в каждой группе.
+Для каждого замечания отдельно учитывается пересечение с выбранной
+формой, а не просто наличие в тексте дефиса или заглавной буквы.
+В `independent_corpus.py` используются параллельные тексты Википедии
+из PUD. Проверяются все формы по написанию, не по синтаксической
+разметке. Отдельный опыт — удаление внутренней буквы в одном слове;
+засчитывается только полное восстановление исходного текста.
+Это не корпус человеческих ошибок: некоторые получившиеся слова тоже
+допустимы, оригиналы могут содержать ошибки или вариантные написания.
 
 `wordChoice=strict` — дополнительные подсказки для уже известных
 направлений замены. Оценивайте их отдельно от обычного режима, включая

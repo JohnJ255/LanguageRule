@@ -107,6 +107,10 @@ impl Speller {
             .copied()
     }
 
+    pub(crate) fn forbidden(&self, word: &str) -> bool {
+        self.prohibited.contains(word) || self.prohibited.contains(&word.to_lowercase())
+    }
+
     pub fn accepts(&self, word: &str) -> bool {
         let lower = word.to_lowercase();
         self.frequency(word).is_some()

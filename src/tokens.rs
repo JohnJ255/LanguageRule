@@ -4,6 +4,7 @@ use crate::{Language, Lexicon, Reading};
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
+mod clauses;
 mod control;
 mod evidence;
 mod groups;
@@ -372,6 +373,7 @@ fn native_tokens<'a>(
                                 p.lower.as_str(),
                                 "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
                             ) || groups::abbreviation(&result[..i], n)
+                                || groups::rate_dot(&result, i)
                                 || evidence::identifier_dot(&result, i)
                                 || file_suffix(p, n)
                         }
@@ -410,6 +412,11 @@ fn native_tokens<'a>(
     for i in 0..result.len() {
         let (left, tail) = result.split_at_mut(i);
         let (t, right) = tail.split_first_mut().unwrap();
+        if lex.lang == Language::English && t.first && t.lower == "let" && clauses::hortative(right)
+        {
+            t.prefer(|s| s == "VBP");
+            continue;
+        }
         let p = left.last().filter(|_| !t.first);
         let n = right.first().filter(|_| !t.last);
         let prev = p.map_or("", |p| p.lower.as_str());
@@ -442,13 +449,6 @@ fn native_tokens<'a>(
                     // A contracted modal followed by a bare verb and
                     // an infinitival complement, not a past perfect.
                     t.prefer(|s| s == "VB");
-                } else if t.first
-                    && t.lower == "let"
-                    && matches!(&*right, [suffix, verb, ..]
-                        if !suffix.space && suffix.lower == "'s" && !verb.first
-                        && verb.readings.iter().any(|r| r.pos == "VB"))
-                {
-                    t.prefer(|s| s == "VBP");
                 } else if t.first
                     && t.lower == "have"
                     && matches!(&*right, [det, noun, ..] if !det.first && !noun.first
@@ -507,10 +507,11 @@ fn native_tokens<'a>(
                     && by.lower == "by" && again.lower == t.lower && again.has("NN"))
                 {
                     t.prefer(|s| s.starts_with("NN"));
-                } else if prev == "you"
+                } else if (prev == "you"
                     && p.is_some_and(|p| p.first)
                     && t.has("NNS")
-                    && n.is_some_and(|w| w.has("VBP"))
+                    && n.is_some_and(|w| w.has("VBP")))
+                    || clauses::apposition(p, t, right)
                 {
                     t.prefer(|s| s == "NNS");
                 } else if matches!(prev, "this" | "each" | "either" | "neither")
@@ -878,6 +879,7 @@ fn native_tokens<'a>(
         }
     }
     if lex.lang == Language::English {
+        clauses::disambiguate(&mut result);
         control::disambiguate(&mut result);
         subjects::disambiguate(&mut result);
         nominals::disambiguate(&mut result);

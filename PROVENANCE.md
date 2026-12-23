@@ -233,6 +233,22 @@ metadata or trained index in the repository, application or images.
 Check contributor attribution, modification notices and underlying rights
 before any redistribution. This is not a relicensing of the source texts.
 
+The [optional Parallel UD test](tests/independent_corpus.py) uses only
+the Wikipedia sentence IDs and original text fields from the test split
+of Universal Dependencies PUD r2.19. Credits and terms: Wikipedia
+contributors, DFKI, Google and the UD teams (Uszkoreit et al., see the
+full [Russian](https://github.com/UniversalDependencies/UD_Russian-PUD/blob/r2.19/README.md)
+and [English](https://github.com/UniversalDependencies/UD_English-PUD/blob/r2.19/README.md)
+credits). [RU licence](https://github.com/UniversalDependencies/UD_Russian-PUD/blob/r2.19/LICENSE.txt)
+and [EN licence](https://github.com/UniversalDependencies/UD_English-PUD/blob/r2.19/LICENSE.txt):
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+Google disclaims ownership of the underlying texts and translations;
+no warranty. Check original rights, attribution, licence links, changes
+and share-alike obligations before any redistribution. Revisions, sizes
+and SHA-256 are pinned in the runner. No news examples, training or
+redistribution. Single-letter deletions are performed in memory only.
+The script and synthetic unit tests are original LGPL-2.1-or-later code.
+
 The [human edits test](tests/natural.py) and [later draws](tests/eighth.py)
 reserve previous samples before selecting additional records. Later
 injections use disjoint RLC-GEC and WikiEdits targets instead of FLORES-200.

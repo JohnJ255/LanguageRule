@@ -1,3 +1,4 @@
+mod derived;
 mod entities;
 mod orthography;
 mod ranking;
@@ -310,7 +311,17 @@ impl Checker {
         )?;
         match self.lexicon.lang {
             Language::Russian => crate::agreement::russian(text, &tokens, &self.lexicon, &mut out),
-            Language::English => crate::agreement::english(text, &tokens, &self.lexicon, &mut out),
+            Language::English => {
+                out.retain(|hit| {
+                    hit.rule.id != "MISSING_HYPHEN"
+                        || !derived::extreme(
+                            &self.lexicon,
+                            &text[hit.span.clone()],
+                            &text[hit.span.end..],
+                        )
+                });
+                crate::agreement::english(text, &tokens, &self.lexicon, &mut out);
+            }
             Language::Text => {}
         }
         if self.lexicon.lang == Language::English
@@ -423,6 +434,7 @@ impl Checker {
         let mut consecutive = 0usize;
         let entities = entities::Mentions::recognize(text, tokens, ru);
         let mut possessives = HashMap::new();
+        let mut joined_tail = None;
         for (i, t) in tokens.iter().enumerate() {
             let prev = i.checked_sub(1).map(|j| &tokens[j]);
             let next = tokens.get(i + 1);
@@ -730,6 +742,50 @@ impl Checker {
             {
                 continue;
             }
+            if !ru && w.contains('-') {
+                if joined_tail == Some(i) {
+                    continue;
+                }
+                let before = prev.filter(|p| !t.first && &text[p.end..t.start] == " ");
+                let after = next.filter(|n| !t.last && &text[t.end..n.start] == " ");
+                if let (Some(n), Some(head)) = (after, tokens.get(i + 2)) {
+                    if !n.last
+                        && !n.ignore_spelling
+                        && !personal.contains(n.raw)
+                        && !personal.contains(&n.lower)
+                        && &text[n.end..head.start] == " "
+                    {
+                        if let Some(value) = derived::separated(t.raw, n.raw, head) {
+                            emit(
+                                t.start..n.end,
+                                "MORFOLOGIK_RULE_EN_US",
+                                "TYPOS",
+                                m("spelling"),
+                                vec![value],
+                            );
+                            joined_tail = Some(i + 1);
+                            continue;
+                        }
+                    }
+                }
+                match derived::classify(&self.lexicon, &self.speller, &w, before, after) {
+                    derived::Decision::Accept => continue,
+                    derived::Decision::Correct(mut value) => {
+                        if let Some((_, sep)) = t.raw.match_indices(['‐', '‑']).next() {
+                            value = value.replacen('-', sep, 1);
+                        }
+                        emit(
+                            span,
+                            "MORFOLOGIK_RULE_EN_US",
+                            "TYPOS",
+                            m("spelling"),
+                            vec![value],
+                        );
+                        continue;
+                    }
+                    derived::Decision::Unknown => {}
+                }
+            }
             if cache.len() >= 256 && !cache.contains_key(t.raw) {
                 return Err("distinct misspelling limit");
             }
@@ -813,6 +869,19 @@ impl Checker {
             // Context belongs to an occurrence, never to the spelling cache.
             ranking::order(&self.lexicon, ru, prev, t, next, &mut replacements);
             if !ru {
+                if replacements.is_empty() {
+                    if let Some(stem) = entities::proprietor(text, tokens, i) {
+                        // A misspelled name can have no close alternatives
+                        // with the possessive suffix attached. Check both.
+                        let choices = possessives
+                            .entry(stem)
+                            .or_insert_with(|| self.speller.replacements(stem));
+                        if entities::distant(stem, choices) && self.lexicon.analyze(stem).is_empty()
+                        {
+                            continue;
+                        }
+                    }
+                }
                 if let Some(stem) = orthography::possessive_stem(text, tokens, i) {
                     let choices = possessives
                         .entry(stem)

@@ -22,6 +22,7 @@ enum Evidence {
     Initial,
     LinkedInitial,
     FullName,
+    Qualified,
     Invariant(invariant::Anchor),
 }
 
@@ -218,6 +219,10 @@ impl Mentions {
                     marks[i] = Some(*source);
                 }
             }
+            // This evidence belongs to this occurrence, not the spelling.
+            if !ru && !accented_name && marks[i].is_none() && qualified_name(text, tokens, i) {
+                marks[i] = Some(Evidence::Qualified);
+            }
             let indeclinable =
                 ru && native && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
             if !native || length < 5 && !indeclinable && (ru || t.raw.is_ascii()) {
@@ -357,6 +362,9 @@ impl Mentions {
         if matches!(evidence, Evidence::FullName) {
             return weak_corrections(lex, t, choices);
         }
+        if matches!(evidence, Evidence::Qualified) {
+            return distant(t.raw, choices);
+        }
         let repeated_accent = lex.lang == Language::English
             && matches!(evidence, Evidence::Repeated | Evidence::AccentedRoles)
             && !t.raw.is_ascii();
@@ -482,6 +490,123 @@ fn spaced(text: &str, ts: &[Token]) -> bool {
 
 fn predicate(t: &Token) -> bool {
     t.has("VBD") || t.has("VBZ") || t.has("MD")
+}
+
+fn locative(t: &Token) -> bool {
+    (t.has("IN") || t.has("TO"))
+        && matches!(
+            t.lower.as_str(),
+            "in" | "at" | "from" | "to" | "near" | "around" | "through" | "outside"
+        )
+}
+
+// An ordinary lower-case noun like "town" does not confer name status by
+// itself. Require a locative preposition on the other side, or a possessive
+// determiner and a relationship noun introducing a subject with a predicate.
+fn qualified_name(text: &str, ts: &[Token], i: usize) -> bool {
+    let (Some(prev), Some(next)) = (i.checked_sub(1), ts.get(i + 1)) else {
+        return false;
+    };
+    if !spaced(text, &ts[prev..=i + 1]) {
+        return false;
+    }
+    let role = &ts[prev];
+    if locative(role)
+        && next.raw == next.lower
+        && !next.has("NNS")
+        && noun_in(
+            next,
+            &[
+                "village", "town", "city", "township", "district", "province",
+            ],
+        )
+    {
+        return true;
+    }
+    prev > 0
+        && predicate(next)
+        && ts[prev - 1].has("PRP$")
+        && spaced(text, &ts[prev - 1..=prev])
+        && role.raw == role.lower
+        && !role.has("NNS")
+        && noun_in(
+            role,
+            &[
+                "partner",
+                "friend",
+                "colleague",
+                "husband",
+                "wife",
+                "brother",
+                "sister",
+                "daughter",
+                "son",
+                "cousin",
+                "uncle",
+                "aunt",
+            ],
+        )
+}
+
+// A business or landmark can be introduced by a possessive, without a
+// title or another person. Never generalize this to any capitalized owner:
+// a venue noun and a local anchor are both required.
+pub(super) fn proprietor<'a>(text: &str, ts: &[Token<'a>], i: usize) -> Option<&'a str> {
+    let t = &ts[i];
+    let stem = t
+        .raw
+        .strip_suffix("'s")
+        .or_else(|| t.raw.strip_suffix("’s"))?;
+    let left = i.checked_sub(1)?;
+    let next = ts.get(i + 1)?;
+    if !t.original_readings().is_empty()
+        || !(5..=40).contains(&stem.chars().count())
+        || !name_case(stem, false)
+        || !spaced(text, &ts[left..=i + 1])
+    {
+        return None;
+    }
+    let venue = |n: &Token| {
+        n.raw == n.lower
+            && !n.has("NNS")
+            && noun_in(
+                n,
+                &[
+                    "restaurant",
+                    "hotel",
+                    "cafe",
+                    "café",
+                    "bar",
+                    "bakery",
+                    "store",
+                    "shop",
+                    "pub",
+                    "inn",
+                    "theater",
+                    "theatre",
+                    "gallery",
+                    "hall",
+                    "museum",
+                    "stadium",
+                ],
+            )
+    };
+    let place = locative(&ts[left]);
+    if place && venue(next) {
+        return Some(stem);
+    }
+    let head = ts.get(i + 2)?;
+    ((place || ts[left].lower == "the")
+        && next.raw == next.lower
+        && (next.has("JJ") || next.has("NN"))
+        && spaced(text, &ts[i + 1..=i + 2])
+        && venue(head))
+    .then_some(stem)
+}
+
+pub(super) fn distant(word: &str, choices: &[String]) -> bool {
+    let lower: Vec<_> = word.chars().flat_map(char::to_lowercase).collect();
+    !choices.iter().any(|s| near(&lower, s))
 }
 
 // Require a complete title-cased span with either a dictionary name or

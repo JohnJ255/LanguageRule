@@ -133,7 +133,18 @@ impl Test {
             Self::Literal(expected, false) => {
                 lower.map_or_else(|| s.to_lowercase() == *expected, |v| v == expected)
             }
-            Self::Regex(r) => r.is_match(s),
+            Self::Regex(r) => {
+                // A split negative contraction already has the canonical
+                // form n't for literal token tests. Let a regex spelling
+                // that contraction match the same clitic. Preserve case,
+                // explicit typography tests and the original byte range.
+                r.is_match(s)
+                    || lower == Some("n't")
+                        && s.contains('’')
+                        && r.as_str().contains("n't")
+                        && !r.as_str().contains('’')
+                        && r.is_match(&s.replace('’', "'"))
+            }
             Self::Unless(prefix, main) => !prefix.is_match(s) && main.matches(s, lower),
             Self::Either(a, b) => a.matches(s, lower) || b.matches(s, lower),
         }

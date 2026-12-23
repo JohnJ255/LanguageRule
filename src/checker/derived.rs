@@ -1,0 +1,333 @@
+//! Productive English compounds. Require evidence for the construction
+//! independently of edit-distance neighbours of the entire string.
+use super::orthography::titled;
+use crate::{Lexicon, Speller, Token};
+
+pub(super) enum Decision {
+    Accept,
+    Correct(String),
+    Unknown,
+}
+
+fn common(tag: &str) -> bool {
+    matches!(tag, "NN" | "NN:U" | "NN:UN")
+}
+
+pub(super) fn classify(
+    lex: &Lexicon,
+    speller: &Speller,
+    word: &str,
+    previous: Option<&Token>,
+    next: Option<&Token>,
+) -> Decision {
+    use Decision::*;
+    let Some((base, tail)) = word.split_once('-') else {
+        return Unknown;
+    };
+    // The result of rejoining a modifier must itself be accepted in the
+    // same position. Do not extend this to arbitrary chains of words.
+    if let Some(head) = next.filter(|n| n.has("NN") && !n.has("NNP")) {
+        if let Some((first, last)) = word.split_once("-the-") {
+            if !speller.forbidden(word) && separated(first, &format!("the-{last}"), head).is_some()
+            {
+                return Accept;
+            }
+        }
+        if matches!(
+            tail,
+            "year-old" | "month-old" | "week-old" | "day-old" | "hour-old"
+        ) && !speller.forbidden(word)
+            && (base.bytes().all(|b| b.is_ascii_digit())
+                || speller.accepts(base)
+                    && lex
+                        .analyze(&base.to_ascii_lowercase())
+                        .iter()
+                        .any(|r| r.pos == "CD"))
+        {
+            return Accept;
+        }
+    }
+    if base.len() < 3
+        || tail.len() < 3
+        || !(base.bytes().all(|b| b.is_ascii_lowercase()) || titled(base, false))
+        || !tail.bytes().all(|b| b.is_ascii_lowercase())
+        || base.eq_ignore_ascii_case(tail)
+        || !speller.accepts(base)
+        || speller.forbidden(word)
+    {
+        return Unknown;
+    }
+    let key = base.to_ascii_lowercase();
+    let stem = key.as_str();
+    let left = lex.analyze(stem);
+    let noun = left.iter().any(|r| common(&r.pos));
+    let head = next.is_some_and(|n| n.has("NN") && !n.has("NNP"));
+    if !speller.accepts(tail) {
+        // A dictionary rejection in the selected locale takes priority
+        // over productive syntax. Offer a US form only if independently
+        // attested and the following noun supports an attributive reading.
+        if head && noun {
+            if let Some(root) = tail.strip_suffix("our") {
+                let american = format!("{root}or");
+                let fixed = format!("{base}-{american}");
+                if speller.accepts(&american)
+                    && lex.analyze(&american).iter().any(|r| common(&r.pos))
+                    && !speller.forbidden(&fixed)
+                    && matches!(american.as_str(), "flavor" | "color" | "odor")
+                {
+                    return Correct(fixed);
+                }
+            }
+        }
+        return Unknown;
+    }
+    let right = lex.analyze(tail);
+    let singular = right.iter().any(|r| common(&r.pos));
+    let adj = right.iter().any(|r| r.pos == "JJ");
+    let past = right.iter().any(|r| r.pos == "VBN");
+    let cardinal = left.iter().any(|r| r.pos == "CD");
+    if stem.ends_with("ly") && left.iter().any(|r| r.pos == "RB") {
+        if head && past && !left.iter().any(|r| r.pos.starts_with("JJ")) {
+            return Correct(format!("{base} {tail}"));
+        }
+        return Unknown;
+    }
+
+    // A count precedes a plural noun; a numbered unit inside an
+    // attributive compound is singular. Do not license "five-days".
+    if cardinal
+        && matches!(tail, "hundred" | "thousand" | "million" | "billion")
+        && right.iter().any(|r| r.pos == "CD")
+        && next.is_some_and(|n| n.has("NNS") && !n.has("NNP"))
+    {
+        return Correct(format!("{base} {tail}"));
+    }
+    // Productive reflexive nouns and adjectives. Exclude arbitrary
+    // concrete nouns: "self-chair" is not evidence of an action.
+    if stem == "self"
+        && (past && adj
+            || singular
+                && (["tion", "sion", "ment", "ance", "ence", "ness"]
+                    .iter()
+                    .any(|suffix| tail.ends_with(suffix))
+                    || matches!(
+                        tail,
+                        "care"
+                            | "harm"
+                            | "help"
+                            | "respect"
+                            | "esteem"
+                            | "trust"
+                            | "control"
+                            | "defense"
+                            | "doubt"
+                            | "discipline"
+                            | "interest"
+                            | "worth"
+                            | "service"
+                            | "love"
+                            | "study"
+                            | "rule"
+                    )))
+    {
+        return Accept;
+    }
+    if stem == "mid"
+        && right.iter().any(|r| r.pos == "NNS")
+        && matches!(
+            tail,
+            "twenties"
+                | "thirties"
+                | "forties"
+                | "fifties"
+                | "sixties"
+                | "seventies"
+                | "eighties"
+                | "nineties"
+        )
+    {
+        return Accept;
+    }
+
+    let prev = previous.map(|p| p.lower.as_str()).unwrap_or("");
+    let linked = matches!(
+        prev,
+        "is" | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "been"
+            | "seem"
+            | "seems"
+            | "seemed"
+            | "feel"
+            | "feels"
+            | "felt"
+            | "look"
+            | "looks"
+            | "looked"
+    );
+    let determiner = previous.is_some_and(|p| p.has("DT") || p.has("PRP$") || p.has("CD"));
+    if (head || linked || next.is_some_and(|n| n.lower == "than"))
+        && (noun && tail == "like" && adj
+            || stem == "well" && past && adj
+            || tail == "looking" && adj && left.iter().any(|r| r.pos.starts_with("JJ"))
+            || tail == "length"
+                && noun
+                && matches!(
+                    stem,
+                    "ankle" | "floor" | "knee" | "shoulder" | "waist" | "wrist"
+                )
+            || tail == "spirited" && adj && left.iter().any(|r| r.pos == "JJ"))
+    {
+        return Accept;
+    }
+    if determiner
+        && (stem == "must"
+            && right.iter().any(|r| r.pos == "VB")
+            && matches!(
+                tail,
+                "read" | "try" | "see" | "visit" | "have" | "buy" | "watch"
+            )
+            || tail == "length" && noun && next.is_some_and(|n| n.lower == "of")
+            || tail == "shaped"
+                && past
+                && noun
+                && next.is_some_and(|n| {
+                    n.raw.chars().all(char::is_alphabetic) && n.original_readings().is_empty()
+                }))
+    {
+        return Accept;
+    }
+    if noun
+        && (head || matches!(prev, "with" | "of" | "for" | "in"))
+        && matches!(
+            tail,
+            "rearing" | "raising" | "keeping" | "making" | "building"
+        )
+        && right.iter().any(|r| r.pos == "VBG")
+    {
+        return Accept;
+    }
+    if !head {
+        return Unknown;
+    }
+    if noun
+        && adj
+        && matches!(
+            tail,
+            "dependent"
+                | "rich"
+                | "poor"
+                | "heavy"
+                | "light"
+                | "intensive"
+                | "related"
+                | "sensitive"
+                | "flavored"
+        )
+        || noun
+            && matches!(tail, "facing" | "seeking" | "loving" | "bearing")
+            && right.iter().any(|r| r.pos == "VBG")
+        || noun && matches!(tail, "length" | "color" | "flavor" | "odor") && singular
+        || tail == "out" && left.iter().any(|r| r.pos == "VBN")
+        || cardinal
+            && singular
+            && matches!(
+                tail,
+                "room"
+                    | "floor"
+                    | "story"
+                    | "bedroom"
+                    | "door"
+                    | "wheel"
+                    | "lane"
+                    | "row"
+                    | "screen"
+                    | "window"
+            )
+    {
+        return Accept;
+    }
+    if singular
+        && left.iter().any(|r| r.pos == "JJ")
+        && matches!(
+            (stem, tail),
+            (
+                "low" | "high" | "middle" | "upper",
+                "income" | "class" | "price" | "level"
+            ) | (
+                "early" | "late" | "mid",
+                "spring"
+                    | "summer"
+                    | "fall"
+                    | "autumn"
+                    | "winter"
+                    | "morning"
+                    | "afternoon"
+                    | "evening"
+                    | "night"
+            ) | ("full" | "whole" | "upper" | "lower", "body")
+                | ("whole", "grain" | "wheat" | "milk" | "food")
+                | ("front" | "back", "row" | "seat" | "page" | "door")
+        )
+    {
+        return Accept;
+    }
+    Unknown
+}
+
+// In split four-part modifiers both pieces are usually flagged and
+// neither suggestion can recover the intended word. Rejoin only when
+// the outer stems, both function words and a following head agree.
+pub(super) fn separated(first: &str, last: &str, head: &Token) -> Option<String> {
+    let left = first.strip_suffix("-of")?;
+    let right = last.strip_prefix("the-")?;
+    if !head.has("NN")
+        || head.has("NNP")
+        || !matches!(
+            (left, right),
+            ("state", "art")
+                | ("top", "line")
+                | ("end", "year" | "day" | "line")
+                | ("middle", "road" | "night")
+                | ("out", "box" | "way")
+                | ("back", "envelope")
+        )
+    {
+        return None;
+    }
+    Some(format!("{first}-{last}"))
+}
+
+// In a price or a rate reaching a multi-year high/low, the final
+// word IS the noun. Preserve the hyphen advice before a real head.
+pub(super) fn extreme(lex: &Lexicon, marked: &str, following: &str) -> bool {
+    let Some((unit, "high" | "low")) = marked.split_once(' ') else {
+        return false;
+    };
+    let Some((number, "year" | "month" | "week" | "day")) = unit.split_once('-') else {
+        return false;
+    };
+    (number.bytes().all(|b| b.is_ascii_digit())
+        || lex.analyze(number).iter().any(|r| r.pos == "CD"))
+        && (following.is_empty()
+            || following.starts_with(['.', ',', ';', ':', '!', '?', '\n'])
+            || matches!(
+                following.split_whitespace().next(),
+                Some(
+                    "after"
+                        | "before"
+                        | "for"
+                        | "in"
+                        | "on"
+                        | "as"
+                        | "following"
+                        | "when"
+                        | "during"
+                        | "since"
+                        | "and"
+                        | "of"
+                )
+            ))
+}

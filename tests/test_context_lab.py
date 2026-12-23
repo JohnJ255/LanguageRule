@@ -60,6 +60,17 @@ class Lab(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             sample(texts[:-1])
 
+    def test_shape_audit_selects_only_the_first_eligible_occurrence_in_utf16(self):
+        text = "🙂 A Gold-Star sign, ice-blue and ice-blue."
+        left = len(lab.utf16(text.split("ice-blue")[0])) // 2
+        hits = [("full", left, 8), ("join", left - 2, 6), ("inside", left + 7, 1),
+                ("previous", left - 2, 2), ("next", left + 8, 2),
+                ("second", left + 13, 8), ("empty", left + 4, 0)]
+        self.assertEqual(name_controls.location_counts(text, "compound", hits),
+                         {"on_form": 3, "elsewhere": 4})
+        with self.assertRaises(ValueError):
+            name_controls.location_counts("No compound here.", "compound", [])
+
     def test_transfer_includes_two_distinct_contexts_for_each_direction(self):
         controls = dict(eighth.controls())
         for lang in ("ru", "en"):

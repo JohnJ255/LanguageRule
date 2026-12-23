@@ -3,6 +3,37 @@
 //! for case, number and gender.
 use super::{Language, Reading, Token};
 
+// Look for one complete, contiguous dotted unit after a quantity.
+// Internal dots are never sentence stops. The last dot can still end
+// a sentence, even when the next subject lacks its initial capital.
+pub(super) fn rate_dot(ts: &[Token], i: usize) -> bool {
+    for back in [2, 4, 6] {
+        let Some(start) = i.checked_sub(back) else {
+            continue;
+        };
+        let Some([count, a, dot, b, dot2, c, dot3]) = ts.get(start..start + 7) else {
+            continue;
+        };
+        if !(super::number(count) || count.has("CD"))
+            || !matches!(
+                (a.lower.as_str(), b.lower.as_str(), c.lower.as_str()),
+                ("m" | "k", "p", "h") | ("m", "p", "g") | ("r", "p", "m") | ("b", "p", "m")
+            )
+            || [dot, dot2, dot3].iter().any(|d| d.raw != ".")
+            || ts[start + 2..start + 7].iter().any(|t| t.space)
+        {
+            continue;
+        }
+        return back < 6
+            || ts.get(i + 1).is_some_and(|t| {
+                t.has("PCT")
+                    || t.raw.starts_with(char::is_lowercase)
+                        && (t.has("IN") || t.has("CC") || t.has("RB"))
+            });
+    }
+    false
+}
+
 // A period after a reference label or an abbreviated unit is not a
 // sentence boundary when the reference or measured noun follows.
 pub(super) fn abbreviation(prefix: &[Token], next: &Token) -> bool {
