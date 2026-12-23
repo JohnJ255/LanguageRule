@@ -105,6 +105,10 @@ fn native_tokens<'a>(
         Regex::new(concat!(
             r"(?i:https?://[a-z0-9./_?&=%#~+:-]*[a-z0-9/_#-])",
             r"|(?i:[a-z0-9._%+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,6}[a-z]{2,24})\b",
+            // Quoted identifier ranges in technical prose. Keep prose,
+            // mismatched quotes and unquoted doubled periods visible.
+            r"|'[A-Za-z_][A-Za-z_0-9]*\.\.[A-Za-z_][A-Za-z_0-9]*'",
+            r"|`[A-Za-z_][A-Za-z_0-9]*\.\.[A-Za-z_][A-Za-z_0-9]*`",
             r"|(?i:(?:[a-z0-9][a-z0-9-]{0,62}\.){1,6}(?:com|org|net|edu|info|gov|io|it|ru|de|fr|uk|test|example))\b",
             r"|\p{L}+(?:[-‐‑'’]\p{L}+)*|[0-9]{4}-[0-9]{2}-[0-9]{2}\b|[0-9]+(?:st|nd|rd|th)\b|\p{N}+|[^\s]"
         )).unwrap()
@@ -126,6 +130,23 @@ fn native_tokens<'a>(
     };
     for m in regex.find_iter(text) {
         let raw = m.as_str();
+        if raw.starts_with(['\'', '`']) && raw.contains("..") {
+            result.push(Token {
+                raw,
+                lower: raw.to_lowercase(),
+                start: m.start(),
+                end: m.end(),
+                space: m.start() > end,
+                ignore_spelling: true,
+                readings: vec![Reading {
+                    lemma: raw.into(),
+                    pos: "_IS_CODE".into(),
+                }],
+                ..Default::default()
+            });
+            end = m.end();
+            continue;
+        }
         if lex.lang == Language::English {
             if let Some(verb) = raw.strip_suffix("'d").or_else(|| raw.strip_suffix("’d")) {
                 // A literary contracted participle is not the auxiliary
@@ -857,6 +878,11 @@ fn file_suffix(stem: &Token, suffix: &Token) -> bool {
         && matches!(
             suffix.lower.as_str(),
             "txt"
+                | "ai"
+                | "eps"
+                | "psd"
+                | "tiff"
+                | "webp"
                 | "pdf"
                 | "csv"
                 | "json"
@@ -1026,6 +1052,9 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 if k > 0 && t.first {
                     break;
                 }
+                if k == 3 && i > 0 && subjects::opening_location(&ts[i - 1..]) {
+                    break;
+                }
                 if t.has("PRP") && !t.has("PRP$") {
                     // A floating quantifier after its subject ("they all
                     // returned") cannot introduce a new modified noun.
@@ -1100,6 +1129,7 @@ fn chunks(ts: &mut [Token], lang: Language) {
                 }
             }
             if let Some(h) = head.map(|h| partitives::head(ts, i, h)) {
+                let h = genitive_head(ts, i, h);
                 let plural = ts[h].has("NNS")
                     || ts[h].has("NNPS")
                     || matches!(ts[h].lower.as_str(), "we" | "they" | "us" | "them");
@@ -1189,6 +1219,45 @@ fn chunks(ts: &mut [Token], lang: Language) {
         ts[i].chunks.push(tag);
         i += 1;
     }
+}
+
+// In "a students' rights committee" the plural is the owner, not
+// the number-bearing head. Keep the apostrophe as a separate token:
+// a detached quote or a dangling possessive cannot license a new head.
+fn genitive_head(ts: &[Token], start: usize, owner: usize) -> usize {
+    let [mark, rest @ ..] = &ts[owner + 1..] else {
+        return owner;
+    };
+    if !matches!(ts[start].lower.as_str(), "a" | "an")
+        || !(ts[owner].has("NNS") || ts[owner].has("NNPS"))
+        || !ts[owner].lower.ends_with('s')
+        || mark.first
+        || mark.space
+        || !matches!(mark.raw, "'" | "’")
+    {
+        return owner;
+    }
+    for (i, word) in rest.iter().take(3).enumerate() {
+        if word.first || !word.space || word.has("IN") || word.has("MD") {
+            break;
+        }
+        if word
+            .readings
+            .iter()
+            .any(|r| matches!(r.pos.as_str(), "NN" | "NN:UN"))
+            && !word.has("NNS")
+            && (word.last
+                || rest.get(i + 1).is_some_and(|n| {
+                    n.has("PCT") || n.has("IN") || n.has("CC") || n.has("VBZ") || n.has("VBD")
+                }))
+        {
+            return owner + 2 + i;
+        }
+        if !word.has("JJ") && !word.has("NN") {
+            break;
+        }
+    }
+    owner
 }
 
 fn possessive_head(tail: &[Token]) -> bool {

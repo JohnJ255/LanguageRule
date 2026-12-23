@@ -57,12 +57,15 @@ pub(super) const RU: &[Rule] = &[
     // shield against the rain. Don't infer clothing from "на голову" alone.
     pair("папку", "шапку", 2,
         "голову тёплую|голову теплую|надел тёплую|надела тёплую|надел теплую|надела теплую|натянул вязаную|натянула вязаную|надел меховую|надела меховую",
-        "", "дождь|дождя|дождём|дождем|ливня|снега|спасаясь|укрыться|бумагами|документами|картонную")
+        "", "дождь|дождя|дождём|дождем|ливня|ливень|снега|спасаясь|укрыться|бумагами|документами|картонную|картонный|бумага|документ|чертёж|файл")
         .with(&[frame(&[
             verb("надеть|надевать|натянуть|натягивать|снять|снимать|нахлобучить"),
             word("свою|его|её|ее|мою|твою|старую|новую|любимую").opt(),
             adj("шерстяной|пуховый|меховой|вязаный|тёплый|зимний|норковый", ":Fem:V"),
-        ], &[])]),
+        ], &[]), frame(&[
+            verb("натянуть|натягивать|надвинуть|надвигать|нахлобучить"),
+            word("свою|мою|его|её|ее|твою|новую|старую").opt(),
+        ], &[word("на|по"), word("самые").opt(), word("уши|брови|глаза")])]),
     pair("сук", "суп", 2,
         "сварил куриный|сварила куриный|сварили куриный|варила овощной|приготовили грибной|ел гороховый|наваристый рыбный|густой томатный",
         "", "ветка|дерево|дерева|лесу|срубил|пилил|пилить|собак|щенков")
@@ -70,7 +73,10 @@ pub(super) const RU: &[Rule] = &[
             verb("сварить|варить|приготовить|готовить|подать|подавать|съесть|есть|разогреть|налить"),
             inanimate("густой|наваристый|вкусный|горячий|холодный|острый|ароматный|домашний").opt(),
             inanimate(BROTH),
-        ], &[])]),
+        ], &[]), frame(&[
+            verb("снять|снимать|убрать|убирать|сдвинуть|сдвигать"),
+            inanimate("горячий|готовый|густой|кипящий").opt(), inanimate(BROTH),
+        ], &[word("с"), word("огня|плиты|конфорки|печи")])]),
     pair("сука", "супа", 2,
         "съел тарелку|съела тарелку|съели тарелку|налил тарелку|налила тарелку|полную миску|порцию горячего|кастрюлю куриного|кастрюлю овощного|две тарелки",
         "", "собака|пёс|пес|щенки|щенков|лает|залаяла|убежала|сожрала|уронила|дерева|ветки|ветка")
@@ -85,10 +91,13 @@ pub(super) const RU: &[Rule] = &[
         .with(&[frame(&[WIDE, OPEN], &[]), frame(&[OPEN, WIDE], &[])]),
     pair("шкалы", "скалы", 2,
         "о прибрежные|о гранитные|о подводные|на отвесные|на прибрежные|взобрались на|взбираться на",
-        "", "значения|измерений|показания|разметки|измерительные|прибора")
+        "", "значения|измерений|показания|разметки|измерительные|прибора|прибор|измерение|разметка|деление|стрелка|метка|значение|логарифмический|линейный")
         .with(&[frame(&[
             verb("подниматься|возвышаться|выситься|нависать|нависнуть|вздыматься|торчать"),
             adj("гранитный|отвесный|прибрежный|базальтовый|известняковый|неприступный|обрывистый", ":PL:Nom"),
+        ], &[]), frame(&[
+            noun("подножие|вершина|уступ|основание|поверхность|край|склон|трещина|расщелина"),
+            adj("гранитный|отвесный|прибрежный|базальтовый|известняковый|неприступный|обрывистый", ":Fem:R"),
         ], &[])]),
     either(pair("код", "кот", 2,
         "сидел чёрный|сидел черный|мурлыкал рыжий|спал пушистый|забрался рыжий|бежал полосатый|мяукнул чёрный|мяукнул черный",
@@ -101,9 +110,10 @@ pub(super) const RU: &[Rule] = &[
     // Colour is legitimate by itself after яркий, and свет after приятный.
     pair("цвет", "свет", 2,
         "горел яркий|зажёгся яркий|зажегся яркий|включили верхний|включил верхний|включила верхний|зажечь верхний|погас верхний|зажгли электрический",
-        "", "краски|краска|цвета|палитре|полотне|картине|художник|платья|волос|ткани")
+        "", "краски|краска|цвета|палитре|полотне|картине|художник|платья|волос|ткани|палитра|полотно|картина|дисплей|экран|монитор|проектор|телевизор|платье|ткань|изображение|стена|обои|оттенок")
         .with(&[frame(&[
-            word("в|на"), word("прихожей|кухне|гостиной|кабинете|спальне|ванной|подъезде|комнате|коридоре|окне|доме"),
+            word("в|на"), word("прихожей|кухне|гостиной|кабинете|спальне|ванной|подъезде|комнате|коридоре|окне|доме|зале|подвале|лифте|офисе|мастерской|квартире"),
+            word("вдруг|внезапно|снова|наконец|неожиданно").opt(),
             verb("зажечься|загореться|включиться|погаснуть|потухнуть|выключиться"),
         ], &[])]),
     pair("свет", "цвет", 2,
@@ -130,7 +140,13 @@ pub(super) const RU: &[Rule] = &[
     pair("балет", "билет", 3,
         "обратный|проездной|электронный|входной|льготный|детский",
         "на поезд|на самолёт|на самолет|на автобус|на рейс|на электричку",
-        "спектакль|танец|театр|произведение|постановку|поставил|сцену"),
+        "спектакль|танец|театр|произведение|постановку|поставил|сцену|постановка|сцена|труппа|балерина|опера")
+        .with(&[frame(&[
+            noun("кондуктор|контролёр|контролер|проводник|кассир|шофёр|водитель"),
+            verb("проколоть|пробить|проверить|проверять|прокомпостировать|надорвать|погасить|выдать|отсканировать"),
+            word("мой|наш|твой|свой|его|её|ее|ваш|их").opt(),
+            inanimate("проездной|электронный|льготный|обратный|единый"),
+        ], &[])]),
     pair("дуб", "зуб", 1,
         "болит|разболелся|ноет|заныл",
         "", "дерево|вековой|ветви|ствол|дубы|леса|корни|лесу|роще|заболел")
@@ -142,15 +158,21 @@ pub(super) const RU: &[Rule] = &[
     pair("том", "дом", 3,
         "строили новый|построил новый|построили новый|построила новый|построили|строить|построить|возвели|возвести|двухэтажный|загородный|жилой",
         "из кирпича|из кирпичей|из брёвен|из бревен|из дерева|с мансардой|с гаражом|на участке",
-        "страниц|книга|книгу|библиотеке|издания|сочинений|романа|писатель|читатель")
-        .with(&[frame(&[BUILD, FLOORS, MATERIAL], &[]), frame(&[BUILD, MATERIAL, FLOORS], &[])]),
+        "страниц|книга|книгу|библиотеке|издания|сочинений|романа|писатель|читатель|издание|страница|библиотека|роман|диск|раздел|резервный|сервер")
+        .with(&[
+            frame(&[BUILD, FLOORS, MATERIAL], &[]), frame(&[BUILD, MATERIAL, FLOORS], &[]),
+            frame(&[
+                word("наш|ваш|их|мой|этот|тот|соседний|первый|второй|последний|старый"),
+                inanimate("жилой|аварийный|многоэтажный|ветхий|панельный|деревянный|кирпичный"),
+            ], &[word("скоро|уже|вчера|завтра|наконец").opt(), verb("снести|сносить|расселить|расселять|отстроить|достроить|перестроить")]),
+        ]),
     pair("часа", "чая", 2,
         "чашку горячего|чашка горячего|чайник крепкого|кружку крепкого|чашечку зелёного|чашечку зеленого|стакан горячего|глоток горячего|кружка горячего",
         "", "времени|пика|ночи|дня|утра")
         .with(&[frame(&[
             noun("чашка|чашечка|кружка|стакан|чайник|глоток|пиала|ложка|пачка|пакетик"),
             adj("горячий|крепкий|душистый|ароматный", ":Masc:R").opt(),
-            adj("чёрный|зелёный|травяной|горячий|крепкий|холодный|индийский|цейлонский|китайский", ":Masc:R"),
+            adj("чёрный|зелёный|травяной|горячий|крепкий|холодный|индийский|цейлонский|китайский|жасминовый|ромашковый|мятный|имбирный|малиновый|облепиховый|липовый|красный|фруктовый|листовой", ":Masc:R"),
         ], &[])]),
     pair("граф", "град", 2,
         "пошёл сильный|пошел сильный|пошёл крупный|пошел крупный|посыпался крупный|падал крупный|выпал крупный",
@@ -161,7 +183,13 @@ pub(super) const RU: &[Rule] = &[
         .with(&[frame(&[
             verb("покупать|купить|взять|брать|забыть|потерять|захватить|заменить|сменить|промыть|выбросить"),
             word("мою|твою|свою|новую|старую|детскую").opt(), adj("зубной", ":Fem:V"),
-        ], &[])]),
+        ], &[]), frame(&[
+            verb("выдавить|выдавливать|нанести|наносить|положить|класть"),
+            word("на"), word("свою|мою|новую|мягкую").opt(), adj("зубной", ":Fem:V"),
+        ], &[
+            word("немного|каплю|горошину|чуть-чуть").opt(),
+            word("мятной|зубной|детской|мятную|зубную|детскую").opt(), noun("паста|гель|порошок"),
+        ])]),
 
     // Lexical contrasts with a selective noun or verb as governor.
     pair("компания", "кампания", 1,
@@ -193,7 +221,12 @@ pub(super) const RU: &[Rule] = &[
         "приготовила вкусный|сварила вкусный|съел весь|готовил праздничный|приготовили праздничный|съели весь|приготовлен горячий",
         "", "монах|монахиня|клятву|церкви|монастыре"),
     pair("бал", "балл", 1, "проходной|средний|суммарный|дополнительный|зачётный|зачетный",
-        "", "танцевальный|маскарад|танцы|дворце|школьный|карнавальный"),
+        "", "танцевальный|маскарад|танцы|дворце|школьный|карнавальный|танец|дворец|костюмированный|выпускной|зал|праздник|королевский")
+        .with(&[frame(&[
+            verb("снять|снимать|вычесть|вычитать|отнять|отнимать|сбавить|засчитать|начислить|начислять|прибавить"),
+            word("мне|ему|ей|вам|тебе|нам|им").opt(), word("ровно|ещё|еще|всего|только").opt(),
+            word("один|целый|лишний|штрафной|бонусный"),
+        ], &[])]),
     pair("балл", "бал", 1, "выпускной|костюмированный|благотворительный|королевский|новогодний",
         "", "экзамен|экзамене|оценка|оценку|соревновании|итоговый"),
     pair("лис", "лес", 2, "густой хвойный|густой сосновый|густой еловый|через хвойный|через сосновый",
@@ -208,7 +241,13 @@ pub(super) const RU: &[Rule] = &[
         "", "неприятель|противник|боя|смертельный|коварный|самый|злейший|заклятый"),
     either(pair("полк", "волк", 2, "голодный серый|одинокий серый|завыл серый",
         "выл на луну|оскалил клыки|завыл на луну",
-        "солдат|солдаты|дивизия|полковник|батальон|шёл|маршировал|конницы|пехоты")),
+        "солдат|солдаты|дивизия|полковник|батальон|шёл|маршировал|конницы|пехоты|армия|кавалерия|пехота|штандарт|флаг|рота|взвод|бой"))
+        .with(&[
+            frame(&[adj("серый|голодный|матёрый|одинокий|старый|белый", ":Masc:Nom")],
+                &[verb("нести|тащить|держать|зажать"), word("в"), word("зубах|пасти")]),
+            frame(&[adj("серый|голодный|матёрый|одинокий|старый|белый", ":Masc:Nom")],
+                &[verb("оскалить|скалить|показать|обнажить"), word("острые|длинные|белые").opt(), noun("клык")]),
+        ]),
     pair("точка", "почка", 1, "пересаженная|трансплантированная",
         "", "координат|отрезка|прямой|плоскости|графика|оси|экрана|входа|выхода|опоры|зрения"),
     pair("почки", "точки", 3, "с моей|с его|с её|с ее|с этой|с научной|с экономической|с юридической",
@@ -247,35 +286,55 @@ pub(super) const EN: &[Rule] = &[
     pair("litter", "letter", 4,
         "mailed the|mailed a|posted a|posted the|sent a|sent the|sealed the|enclosed the",
         "in a stamped|in an envelope|in the envelope|to my friend|to the editor|by registered mail|in the post",
-        "cat|cats|kitty|kittens|sample|samples|garbage|trash|waste|rubbish|puppies|pet|soil|plastic|beach")
+        "cat|cats|kitty|kittens|sample|samples|garbage|trash|waste|rubbish|puppies|pet|soil|plastic|beach|kitten|puppy|animal|recycling|debris|scrap")
         .with(&[frame(&[
             verb("tuck|slip|slide|enclose|seal|fold|insert"), DET,
         ], &[
             word("back|carefully").opt(), word("in|into|inside"), DET,
             word("stamped|sealed|addressed|original").opt(), noun("envelope"),
-        ])]),
+        ]), frame(&[
+            noun("envelope|mailbox|postbox|mailbag"), verb("contain|hold|include|enclose"), DET,
+            word("short|long|brief|personal|unsigned").opt(), word("handwritten|typewritten|typed|signed|sealed"),
+        ], &[]), frame(&[
+            verb("receive|mail|send|write|read|post|address|open|forward"), DET,
+            word("handwritten|typewritten|typed|signed"),
+        ], &[word("from|to"), DET])]),
     pair("belt", "bell", 2,
         "church|school|alarm|door|dinner|brass|tower",
         "ringing|ring|rang|rings|chimed|toll|tolled|tolling",
         "buckle|leather|seat|waist|conveyor|strap|factory|safety"),
     pair("shows", "shoes", 3,
         "laces on my|laces on his|laces on her|laces on the|laces of my|laces of his|laces of her|laces of the|tied my running|tied his running|laced up my|laced up his|laced up her",
-        "", "television|tv|series|concerts|episodes|stage|season|broadcast")
+        "", "television|tv|series|concerts|episodes|stage|season|broadcast|concert|episode|network|stream|drama|performer")
         .with(&[frame(&[
             noun("sole|lace|shoelace|insole|heel|toe"), word("on|of|in"), DET,
             word("running|walking|leather|tennis|dancing|dress|hiking").opt(),
+        ], &[]), frame(&[
+            verb("wipe|scrape|shake|brush|wash|clean|knock|rinse"), DET.opt(),
+            noun("mud|dust|dirt|sand|snow|gravel|slush|clay"), word("from|off"), OWN,
+            word("running|walking|leather|tennis|dancing|dress|hiking").opt(),
+        ], &[]), frame(&[
+            verb("tie|untie|lace|polish|shine|clean"), word("up").opt(), OWN,
+            word("running|walking|leather|tennis|dancing|dress|hiking|muddy|suede"),
         ], &[])]),
     pair("right", "light", 3,
         "turn off the|turn on the|switch off the|switch on the|turned off the|turned on the|switched off the|switched on the",
         "", "side|road|lane|exit|ramp|path|street|arm|foot|ear|hand|eye|leg|left|indicator|signal|panel|channel|speaker|monitor|engine|motor|track|wing|burner|button|camera|screen|one|to")
         .with(&[frame(&[
             DET, word("thin|bright|faint|narrow|single|golden|pale").opt(), noun("shaft|beam|ray|flash|glimmer|flicker|streak"), OF,
-        ], &[])]),
+        ], &[]), frame(&[
+            word("solar|photovoltaic"), noun("panel|cell|module|array").governor(),
+            verb("convert|transform"),
+        ], &[word("into"), word("electrical|usable|electric").opt(), noun("electricity|energy|power")])]),
     pair("ball", "bill", 2,
         "pay the|paid the|pay this|pay my|pay your|settle the|paid my|settled the|unpaid electricity|monthly electricity|monthly phone",
-        "", "soccer|game|player|pitch|court|goal|basket|tennis|bat|kick|baseball|rolling|bounced|back|tickets")
+        "", "soccer|game|player|pitch|court|goal|basket|tennis|bat|kick|baseball|rolling|bounced|back|tickets|pool|billiard|billiards|snooker|ping-pong|referee|cue|tournament|bowling")
         .with(&[
             frame(&[verb("pay|settle|receive"), DET, word("electricity|phone|gas|utility|water|medical|hospital|restaurant|hotel")], &[]),
+            frame(&[
+                word("could|can|may|shall|would"), word("i|we|you"), word("please").opt(),
+                verb("have|get|bring|settle|pay|print"), OBJECT.opt(), word("the"),
+            ], &[word("for|at"), word("table"), word("number").opt(), TABLE_NUMBER]),
             frame(&[
                 noun("waiter|waitress|server|cashier"), verb("bring|hand|present|give"), OBJECT.opt(), DET,
             ], &[word("and|before"), word("i|we|he|she|they"), verb("pay|settle")]),
@@ -293,7 +352,10 @@ pub(super) const EN: &[Rule] = &[
     pair("sea", "tea", 2,
         "cup of|cups of|pot of|mug of|kettle of|freshly brewed|iced green",
         "", "salt|salts|water|sand|weed|weeds|glass|foam|moss|spray|shells|shell|air|mist|broth|urchin|urchins|food|fish|bass|cucumber|vegetables|kelp|buckthorn|breeze|ice|shore|ocean|otter|otters|lion|lions|turtle|turtles")
-        .with(&[frame(&[DRINK, OF, word("hot|cold|sweet|strong|weak|fresh").opt(), LEAVES], &[])]),
+        .with(&[
+            frame(&[DRINK, OF, word("hot|cold|sweet|strong|weak|fresh").opt(), LEAVES], &[]),
+            frame(&[DRINK, OF, word("hot|cold|sweet|strong|weak|fresh").opt(), word("earl|lady"), word("grey|gray")], &[]),
+        ]),
     pair("peach", "beach", 3,
         "walk along the|walked along the|walking along the|strolled along the|stroll along the|sunbathing on the|swimming at the|on the sandy|on a sandy|along the sandy|on the rocky",
         "", "trees|tree|grove|fruit|peaches|orchard|garden|plantation|blossom|blossoms|farm|fence|wall|colored|coloured|road|street|path|trail")
@@ -308,7 +370,12 @@ pub(super) const EN: &[Rule] = &[
         .with(&[frame(&[
             noun("tear"), verb("well|form|gather|glisten|sparkle|shine|appear|pool|spring"),
             word("up|suddenly").opt(), word("in|to"), OWN,
-        ], &[])]),
+        ], &[]), frame(&[
+            verb("cover|close|shut"), word("one|both"), OF, OWN,
+        ], &[
+            word("and"), verb("read|identify"), DET,
+            word("bottom|top|smallest|lowest|last"), noun("row|line|letter|symbol"),
+        ])]),
     pair("rite", "write", 3,
         "to|can|will|must|should|could|please|may|would",
         "a letter|a note|a book|a message|a report|an email|a novel|a poem|a story|your name|my name|his name|her name|this down",
@@ -320,13 +387,21 @@ pub(super) const EN: &[Rule] = &[
         "soap|bubbles|bathtub|tub|shower|salts|warm|hot|cold|relaxing|bathroom")
         .with(&[frame(&[
             verb("pause|stop|struggle|try|wait|rest"), word("to"), verb("catch|regain|recover"), OWN,
-        ], &[])]),
+        ], &[]), frame(&[
+            verb("hold|catch"), OWN,
+        ], &[
+            word("until|till|as|while"), word("he|she|i|we|they|you"), word("finally").opt(),
+            verb("reach|break|approach"), word("the"), word("surface"),
+        ]), frame(&[
+            noun("diver|swimmer|freediver|snorkeler"), verb("hold"), OWN,
+        ], &[word("underwater|under|until|while|for")])]),
     pair("plain", "plane", 3,
         "for the|booked two|booked our|booked my|bought two|bought our|reserved two|bought the|paid for",
         "tickets|ticket",
         "paper|print|printed|colored|coloured|simple|blank|fancy|design|decorated|ordinary|unmarked|unprinted|text|premium|train|bus|raffle")
         .with(&[frame(&[DET], &[
-            verb("circle|approach|leave|overfly|reach|land|depart|fly"), word("at|over|from|above").opt(), DET,
+            verb("circle|approach|leave|overfly|reach|land|depart|fly"), word("at|over|from|above|on|onto").opt(), DET,
+            word("long|short|longer|shorter|main|only|nearest|narrow|secondary|international|local|regional|nearby").opt(),
             noun("airport|airfield|runway|airstrip|aerodrome"),
         ])]),
     either(pair("shop", "stop", 3,
@@ -342,13 +417,22 @@ pub(super) const EN: &[Rule] = &[
         "", "steak|beef|pork|butcher|chicken|cooking|roast|poultry|animal|cuts")
         .with(&[frame(&[
             verb("show|lead|guide|escort|usher|direct"), OBJECT, word("to"), DET,
-        ], &[word("in"), DET, word("front|first|second|back|last|third|next"), noun("row")])]),
+        ], &[word("in"), DET, word("front|first|second|back|last|third|next"), noun("row")]),
+        frame(&[DET, word("assigned|reserved|designated|allocated")],
+            &[word("number").opt(), word("is|was"), SEAT_ROW])]),
     pair("pan", "pen", 3,
         "a|my|his|her|your|the|this|that",
         "to sign|to write|to draw|to fill out|to jot down",
         "frying|cook|cooking|kitchen|sauce|oven|oil|skillet|cake|pots|utensils")
         .with(&[frame(&[
             word("with|using"), DET, POSSESSOR, word("old|new|favorite|favourite").opt(), word("ballpoint|fountain|felt-tip|gel|marker|rollerball"),
+        ], &[]), frame(&[
+            word("in"), word("red|green|black|blue|purple|permanent|indelible").opt(), word("ink"),
+            word("using|with"), DET, word("provided|supplied|enclosed").opt(),
+        ], &[]), frame(&[
+            verb("sign|write|initial|complete|fill"), word("in|out").opt(), DET,
+            noun("form|contract|letter|document|application|agreement|check|cheque|receipt|lease"),
+            word("with|using"), DET,
         ], &[])]),
 
     // More than one spelling can be meaningful, especially in fiction.
@@ -362,7 +446,12 @@ pub(super) const EN: &[Rule] = &[
         "", "baking|bakers|baker|wheat|gluten|rye|rice|blend|mix|types"),
     pair("breaks", "brakes", 3,
         "slammed on the|slam on the|hit the emergency|stepped on the|applied the emergency|put on the",
-        "", "lunch|coffee|rest|commercial|vacation|spring|summer|work|schedule|day|shift"),
+        "", "lunch|coffee|rest|commercial|vacation|spring|summer|work|schedule|day|shift")
+        .with(&[frame(&[
+            verb("bleed|repair|adjust|replace|check|inspect|test|fix|apply|engage|release|install"),
+            DET, POSSESSOR, word("rear|front|new|old").opt(),
+            word("hydraulic|disc|disk|drum|emergency|antilock|anti-lock|pneumatic|parking"),
+        ], &[])]),
     either(pair("brake", "break", 3,
         "took a coffee|take a coffee|during my lunch|during our lunch|take a lunch|a short|took a|take a",
         "from work|from school|from studying|from driving",

@@ -10,9 +10,28 @@ import external as ext
 import natural
 import fifth
 import sixth
+import seventh
+import paired_paragraphs
 
 
 class External(unittest.TestCase):
+    def test_latency_probe_checks_stability_and_balances_order(self):
+        calls = []
+        def check(port, lang, text, ref, strict):
+            calls.append((port, strict))
+            return []
+        with patch.object(paired_paragraphs, "request", check), \
+                patch.object(paired_paragraphs, "varied_paragraph", return_value="A test."):
+            result = paired_paragraphs.compare("en", 11, 12, 4, True)
+            self.assertTrue(result["modes"]["strict"]["identical"])
+            self.assertEqual(len(calls), 20)
+            for offset in range(4):
+                self.assertEqual(len(set(calls[4+offset::4])), 4)
+        with patch.object(paired_paragraphs, "request", check), \
+                patch.object(paired_paragraphs, "signature", side_effect=[[], [], [], [1]]):
+            with self.assertRaisesRegex(ValueError, "different findings"):
+                paired_paragraphs.compare("en", 11, 12, 4, True)
+
     def test_next_split_replays_the_original_pool_and_blanks_early_case_variants(self):
         rows = [(i, "human", f"Line {i}: ", "cat", "kite", ".") for i in range(1500)]
         injected = [(500, "swap", "New ", "bxo", "box", ".")]
@@ -29,6 +48,17 @@ class External(unittest.TestCase):
             limited = fifth.next_edits("en", rows, 480, early)
             self.assertEqual(limited, prefix + rows[722:962])
             previous.assert_called_with("en", rows[:1200])
+
+    def test_seventh_split_reserves_the_sixth_words_and_edits(self):
+        rows = [(i, "human", f"Row {i} ", "cat", "kite", ".") for i in range(1500)]
+        with patch.object(natural, "fourth_from", return_value={"injected": []}), \
+                patch.object(natural, "continuation", return_value=rows), \
+                patch.object(ext, "download", return_value=b""), \
+                patch.object(ext, "words", side_effect=lambda lang, data, limit: range(limit)):
+            old, new = sixth.samples("ru"), seventh.samples("ru")
+            self.assertTrue(fifth.reserve(old["human"]).isdisjoint(fifth.reserve(new["human"])))
+            self.assertEqual(new["human"], rows[960:1200])
+            self.assertEqual(new["spelling"], list(range(1440, 1680)))
 
     def test_baseline_receives_strict_only_for_the_new_round_and_swaps_are_counted(self):
         opts = SimpleNamespace(reference_port=1, candidate_port=2, baseline_port=3)

@@ -65,21 +65,36 @@ fn evidence(text: &str, ts: &[Token], i: usize, patterns: &str, left: bool) -> u
         .unwrap_or(0)
 }
 
-fn blocked(ts: &[Token], i: usize, veto: &str, inflected: bool) -> bool {
+fn blocked(
+    ts: &[Token],
+    i: usize,
+    veto: &str,
+    frame: Option<(usize, usize)>,
+    governor: Option<usize>,
+) -> bool {
     if veto.is_empty() {
         return false;
     }
-    let mut lo = i;
-    let mut hi = i;
-    while i - lo < 6 && lo > 0 && !ts[lo].first {
+    // Long frames must not consume the entire exclusion window. Inspect
+    // six more neighbours beyond their actual extent, within the sentence.
+    let (start, end) = frame.unwrap_or((i, i));
+    let mut lo = start;
+    let mut hi = end;
+    while start - lo < 6 && lo > 0 && !ts[lo].first {
         lo -= 1;
     }
-    while hi - i < 6 && hi + 1 < ts.len() && !ts[hi].last {
+    while hi - end < 6 && hi + 1 < ts.len() && !ts[hi].last {
         hi += 1;
     }
-    ts[lo..=hi].iter().any(|t| {
+    (lo..=hi).any(|j| {
+        // Only contextual tokens count. E.g. «цвет» itself has a second,
+        // personal-name reading with lemma «цвета», also a colour veto.
+        if j == i || Some(j) == governor {
+            return false;
+        }
+        let t = &ts[j];
         veto.split('|').any(|v| {
-            v == t.lower || inflected && t.original_readings().iter().any(|r| v == r.lemma)
+            v == t.lower || frame.is_some() && t.original_readings().iter().any(|r| v == r.lemma)
         })
     })
 }
@@ -106,17 +121,17 @@ fn choose(
             && (!nominal || right > 0);
         // A frame is a complete alternative, not a way of topping up the
         // score of a partial literal match or supplying its missing side.
-        if !literal
-            && !rule
-                .frames
-                .iter()
-                .any(|frame| frame.matches(text, ts, i, rule.threshold, nominal))
-        {
-            continue;
-        }
         // Widening positive forms also warrants checking inflected vetoes.
         // Leave the established literal route unchanged.
-        if blocked(ts, i, rule.veto, !literal) {
+        if literal {
+            if blocked(ts, i, rule.veto, None, None) {
+                continue;
+            }
+        } else if !rule
+            .frames
+            .iter()
+            .any(|frame| frame.matches(text, ts, i, rule.threshold, nominal, rule.veto))
+        {
             continue;
         }
         if target.is_some_and(|old| old != rule.target) {

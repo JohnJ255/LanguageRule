@@ -35,7 +35,7 @@ DIRECTIONS = {
 }
 
 
-def holdout(lang, raw, limit=64):
+def holdout(lang, raw, limit=64, *, seventh=False):
     dev = list(lab.cases(lang))
     old = {b: c for _, b, c, _ in dev}
     excluded = {s.casefold() for s in lab.CONTROLS[lang]}
@@ -51,6 +51,15 @@ def holdout(lang, raw, limit=64):
     reverse = {b: a for a, b in forward.items()}
     if len(forward) != 40 or len(reverse) != 40:
         raise ValueError("expected 40 distinct sources and targets per language")
+    if seventh:
+        # Freeze the previous cap even when exercising a smaller new sample.
+        # Exclude both sides before assigning reciprocal directions again.
+        for _ in draw(raw, seen, forward, reverse, 64):
+            pass
+    yield from draw(raw, seen, forward, reverse, limit)
+
+
+def draw(raw, seen, forward, reverse, limit):
     counts = Counter()
     # A natural phrase can play both roles for reciprocal directions.
     # Assign it once only, with priority to the unchanged controls.
@@ -101,12 +110,13 @@ if __name__ == "__main__":
     mode.add_argument("--archives", type=Path)
     parser.add_argument("--candidate-port", type=int, required=True)
     parser.add_argument("--baseline-port", type=int, required=True)
+    parser.add_argument("--seventh", action="store_true", help="reserve the entire sixth split")
     args = parser.parse_args()
     ports = [args.candidate_port, args.baseline_port]
     if ports[0] == ports[1] or not all(0 < p <= 65535 for p in ports):
         parser.error("use distinct loopback ports")
     for code in lab.FILES:
-        rows = holdout(code, lab.verified(code, args.archives))
+        rows = holdout(code, lab.verified(code, args.archives), seventh=args.seventh)
         result = evaluate(rows, *(lambda s, p=p: request(p, code, s, False, word_choice=True)
                                   for p in ports))
         print(code, json.dumps(result), flush=True)

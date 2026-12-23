@@ -163,8 +163,36 @@ pub(super) fn negative_inversion(left: &[Token], word: &Token, right: &[Token]) 
         && verb.readings.iter().any(|r|r.pos=="VB"))
 }
 
+// "In a busy city teachers carry chalk": city is also an adjective,
+// but the unambiguous plural and its present-tense predicate start a
+// new clause. Do not infer this boundary from a plural alone.
+pub(super) fn opening_location(tokens: &[Token]) -> bool {
+    let [prep, article, adjective, place, subject, verb, ..] = tokens else {
+        return false;
+    };
+    prep.first
+        && matches!(prep.lower.as_str(), "in" | "at" | "on")
+        && prep.has("IN")
+        && !tokens[1..6].iter().any(|t| t.first)
+        && matches!(article.lower.as_str(), "a" | "an")
+        && adjective.has("JJ")
+        && place.original_readings().iter().any(|r| r.pos == "JJ")
+        && place
+            .readings
+            .iter()
+            .any(|r| matches!(r.pos.as_str(), "NN" | "NN:UN"))
+        && subject.has("NNS")
+        && subject.readings.iter().all(|r| r.pos == "NNS")
+        && verb.has("VBP")
+        && !verb.has("MD")
+}
+
 pub(super) fn disambiguate(tokens: &mut [Token]) {
     for i in 0..tokens.len() {
+        if opening_location(&tokens[i..]) {
+            tokens[i + 3].prefer(|tag| matches!(tag, "NN" | "NN:UN"));
+            tokens[i + 5].prefer(|tag| tag == "VBP");
+        }
         let [intro, copula, count, tail @ ..] = &mut tokens[i..] else {
             break;
         };

@@ -18,7 +18,7 @@ pub(super) fn titled(word: &str, cyrillic: bool) -> bool {
 
 // A Latin name can contain accents on either side of the boundary.
 // Do not fold letters or allow a second script even for a single glyph.
-fn name_case(word: &str, ru: bool) -> bool {
+pub(super) fn name_case(word: &str, ru: bool) -> bool {
     if ru || word.is_ascii() {
         return titled(word, ru);
     }
@@ -44,14 +44,14 @@ pub(super) fn name_anchor(token: &Token, ru: bool) -> bool {
     token.has("NNP") && token.readings.iter().all(|r| r.pos.starts_with("NN"))
 }
 
-fn acronym(s: &str) -> bool {
+pub(super) fn acronym(s: &str) -> bool {
     (2..=6).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-// Accept an initialism only at its definition, in either order. A long
+// Verify the definition of an initialism, in either order. A long
 // form has one attested title-case word per letter, optionally separated
 // by a single connector. Never search beyond this bounded phrase.
-fn expanded_acronym(text: &str, tokens: &[Token], i: usize) -> bool {
+pub(super) fn expanded_acronym(text: &str, tokens: &[Token], i: usize) -> bool {
     let t = &tokens[i];
     let Some(next) = tokens.get(i + 1) else {
         return false;
@@ -82,7 +82,23 @@ fn expanded_acronym(text: &str, tokens: &[Token], i: usize) -> bool {
     match next.raw {
         ")" if i >= 2 && t.end == next.start && &text[tokens[i - 2].end..t.start] == " (" => {
             let before = &tokens[..i - 1];
-            (n..2 * n).any(|len| len <= before.len() && matches(&before[before.len() - len..]))
+            (n..2 * n).any(|len| {
+                let Some(start) = before.len().checked_sub(len) else {
+                    return false;
+                };
+                // A longer uninterrupted title cannot define an abbreviation
+                // of just its suffix. A leading article is not part of the name.
+                if start > 0 {
+                    let prev = &before[start - 1];
+                    if titled(prev.raw, false)
+                        && !matches!(prev.raw, "The" | "A" | "An")
+                        && &text[prev.end..before[start].start] == " "
+                    {
+                        return false;
+                    }
+                }
+                matches(&before[start..])
+            })
         }
         "(" if &text[t.end..next.start] == " " => {
             let tail = &tokens[i + 2..];
@@ -320,9 +336,6 @@ pub(super) fn name(
     let mut adjacent = prev.into_iter().chain(next);
     let len = t.raw.chars().count();
     let split_only = options.iter().all(|s| s.contains(' '));
-    if !ru && split_only && len >= 3 && acronym(t.raw) && expanded_acronym(text, tokens, i) {
-        return true;
-    }
     if split_only
         && (3..=40).contains(&len)
         && (latin_label(t.raw)
@@ -370,20 +383,6 @@ pub(super) fn name(
     }
     if options.is_empty() && next.is_some_and(|n| name_anchor(n, ru)) {
         return true;
-    }
-    // A middle initial does not break an independently attested name.
-    // Require the exact "Name M. Surname" spacing and no close correction.
-    if !ru && options.is_empty() && prev.is_some_and(|p| p.raw == ".") {
-        if let (Some(initial), [.., first, _, _]) = (earlier, &tokens[..i]) {
-            if !initial.first
-                && initial.raw.len() == 1
-                && initial.raw.as_bytes()[0].is_ascii_uppercase()
-                && &text[first.end..initial.start] == " "
-                && name_anchor(first, false)
-            {
-                return true;
-            }
-        }
     }
     prev.is_some_and(|p| name_anchor(p, ru) || title_before(p, earlier, ru))
         && (options.is_empty() || competing_names(lex, t.raw, options))
@@ -476,6 +475,25 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // relational adjective or a cardinal followed by a singular unit,
     // not any combination of attested words ("three-days" stays visible).
     let tail = lex.analyze(participle);
+    // Size or degree + noun used attributively. Keep this directional:
+    // spelling both halves correctly is not sufficient evidence.
+    if base.iter().any(|r| r.pos == "JJ")
+        && tail
+            .iter()
+            .any(|r| matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN"))
+        && matches!(
+            (noun.to_ascii_lowercase().as_str(), participle),
+            ("large" | "small", "print" | "scale" | "format")
+                | ("full", "size" | "scale" | "length" | "color")
+                | ("short" | "long", "term" | "range" | "distance")
+                | (
+                    "high" | "low",
+                    "pressure" | "speed" | "cost" | "quality" | "risk" | "density"
+                )
+        )
+    {
+        return true;
+    }
     if common
         && matches!(
             participle,

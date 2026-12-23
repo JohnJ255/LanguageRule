@@ -383,6 +383,44 @@ fn russian(ts: &mut [Token]) {
 }
 
 fn english(ts: &mut [Token]) {
+    // Mark a subordinate clause with coordinated subjects. A bare "that"
+    // can also be a determiner: require both subjects and a finite predicate.
+    for i in 0..ts.len() {
+        if matches!(ts[i].lower.as_str(), "that" | "as" | "whether") {
+            let start =
+                i + 1 + usize::from(ts.get(i + 1).is_some_and(|t| t.has("RB") && !t.has("PRP")));
+            if let Some([left, link, right, finite, ..]) = ts.get(start..) {
+                if (left.has("PRP_S") || left.has("NNP"))
+                    && matches!(link.lower.as_str(), "and" | "or")
+                    && right.has("PRP_S")
+                    && (finite.has("MD")
+                        || finite.has("VBP")
+                        || finite.has("VBZ")
+                        || finite.has("VBD"))
+                {
+                    ts[i].chunks.push("B-SBAR");
+                }
+            }
+        }
+        // Coordinated mass nouns can both modify the following plural
+        // head. Without that head, preserve the countability diagnostic.
+        if matches!(ts[i].lower.as_str(), "many" | "several" | "few") {
+            if let [_, a, link, b, plural, ..] = &ts[i..] {
+                if a.has("NN:U")
+                    && link.lower == "and"
+                    && b.has("NN:U")
+                    && plural.has("NNS")
+                    && !plural.has("VBZ")
+                {
+                    ts[i].chunks.push("B-NP-plural");
+                    for t in &mut ts[i + 1..i + 4] {
+                        t.chunks.push("I-NP-plural");
+                    }
+                    ts[i + 4].chunks.push("E-NP-plural");
+                }
+            }
+        }
+    }
     // A pair of coordinated verbs shares a single subject. Keep
     // the old tags for queries about the individual lexical parts.
     for i in 3..ts.len() {

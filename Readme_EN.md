@@ -228,6 +228,13 @@ up from 6. Neither version suggested changing the selected word in
 3,295 unchanged sentences. Alerts on 240 new corrected English excerpts
 fell from 507 to 498 (LT 6.8: 445). This does not establish parity.
 Uninflected Russian names remain a source of false positives.
+The [seventh evaluation](docs/precision-seven.md) checked 367 disputed XML
+examples against local LT 6.8: both engines fired the same ID on 68 of
+them. We eliminated 17 of the remaining 299 without losing any positive
+XML hits. On new synthetic pairs, strict hints helped restore 10 of 32
+real-word errors instead of 8; all 16 typos were restored. Alerts in new
+paragraphs with names dropped from 8 to 5 in English and stayed at 18
+in Russian. On 960 new external pairs, scores were unchanged.
 The separate [statistical index](docs/word-pairs.md) is not shipped
 or required by CI.
 The default packs use 17 original Russian and 18 English context rules.

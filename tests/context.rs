@@ -47,6 +47,8 @@ fn known_file_suffixes_keep_context_without_merging_sentences() {
         "Update report.csv first.",
         "Try login.php now.",
         "See photo.JPG here.",
+        "Try artwork.ai next.",
+        "Use sketch.eps instead.",
     ] {
         let ts = tokenize(&lex, text);
         assert_eq!(ts[2].raw, ".");
@@ -54,11 +56,50 @@ fn known_file_suffixes_keep_context_without_merging_sentences() {
     }
     for text in [
         "We agreed. PDF is fine.",
+        "We agreed. AI came next.",
         "We agreed.Next came Ben.",
         "We agreed.\n\nJSON is fine.",
     ] {
         let ts = tokenize(&lex, text);
         assert!(ts[2].last && ts[3].first, "{ts:?}");
+    }
+}
+
+#[test]
+fn english_grouping_requires_a_shared_head_or_two_coordinated_subjects() {
+    let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
+    let lex = Lexicon::load(Path::new(&root), Language::English).unwrap();
+    for text in [
+        "I assumed that you and I could sing.",
+        "She knows that you or I will come.",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[2].chunks.contains(&"B-SBAR"), "{text}: {ts:?}");
+    }
+    let ts = tokenize(&lex, "I found that key and you called.");
+    assert!(!ts[2].chunks.contains(&"B-SBAR"));
+    let ts = tokenize(&lex, "Several wine and food festivals opened.");
+    assert!(
+        ts[0].chunks.contains(&"B-NP-plural")
+            && ts[2].chunks.contains(&"I-NP-plural")
+            && ts[4].chunks.contains(&"E-NP-plural"),
+        "{ts:?}"
+    );
+    let ts = tokenize(&lex, "Many wine and food.");
+    assert!(!ts[2].chunks.contains(&"I-NP-plural"));
+    for (text, code) in [
+        ("Try 'low..high' now.", true),
+        ("Try `min..max` now.", true),
+        ("Try low..high now.", false),
+        ("Try 'one..two` now.", false),
+    ] {
+        let ts = tokenize(&lex, text);
+        assert_eq!(
+            ts.iter()
+                .any(|t| t.ignore_spelling && t.readings.iter().any(|r| r.pos == "_IS_CODE")),
+            code,
+            "{text}"
+        );
     }
 }
 

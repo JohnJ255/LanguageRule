@@ -138,6 +138,8 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
 | `src/word_choice.rs`, `src/word_choice/rules.rs` | Собственные направленные признаки и ограничения RU/EN, LGPL-2.1-or-later | В сервис не встроены данные статистического эксперимента, фразы и частоты Tatoeba или пары из LT |
 | `tests/selection.tsv`, `tests/fifth.py`, `tests/context_controls.py`, `tests/scale_pairs.py` | Собственные синтетические примеры и измерители LanguageRule, LGPL-2.1-or-later | Внешние данные только по явному запросу для локальной оценки. Сторонние тексты и извлечённые при замере списки не включены |
 | `tests/lantern.tsv`, `tests/lantern-typos.tsv`, `tests/sixth.py`, `tests/word_audit.py` | Собственные 32 подмены, 12 опечаток, 36 контрольных текстов и измерители LanguageRule, LGPL-2.1-or-later | Синтетические примеры составлены отдельно от разработки правил. Внешние тесты используют только перечисленные ниже источники, без включения текстов или производных данных в Git |
+| `tests/ridge.tsv`, `tests/ridge-typos.tsv`, `tests/seventh.py`, `tests/paired_paragraphs.py` | 32 подмены, 16 опечаток, 44 контрольных текста и инструменты седьмой проверки, оригинальные материалы LanguageRule, LGPL-2.1-or-later | Синтетические примеры подготовлены отдельно, без просмотра кода и результатов. Нагрузочная проверка использует прежние собственные примеры |
+| `tests/xml_controls.py`, `tests/test_xml_controls.py`, `tests/token_precision.rs` | Собственные измерители и регрессии LanguageRule, LGPL-2.1-or-later | Из сторонней грамматики в тесте сравнения только SHA-256 файлов LT 6.8. Тексты XML-примеров читаются локально, в Git не входят |
 | `src/word_choice/frames.rs`, `src/word_choice/rules.rs`, `tests/word_choice.rs`, `tests/english_precision.rs` | Собственные алгоритмы, признаки контекста и примеры LanguageRule, LGPL-2.1-or-later | Не порт чужих фраз, правил или статистических моделей. Данные для морфологии и орфографии поставляются отдельно |
 | `tests/compare_edits.py`, дополнительные регрессии и измерения | Собственный код, разметка и примеры LanguageRule, LGPL-2.1-or-later | Формат локальной оценки и источники методики описаны в [руководстве](docs/quality-method.md). Чужие датасеты, ответы серверов и код сторонних оценщиков не включены |
 | `tests/homographs.rs` и контекстные регрессии | Собственные синтетические предложения, LGPL-2.1-or-later | Сопоставлены разные леммы или теги одной словоформы; нет внешнего корпуса |
@@ -242,6 +244,9 @@ controls reuse the above Tatoeba exports for local measurements only.
 The [sixth evaluation](docs/precision-six.md) reserves these previous
 samples and uses fresh rows from the same pinned sources. The list of
 directions in the audit is fixed from our own rules, not mined from Tatoeba.
+The [seventh evaluation](docs/precision-seven.md) reserves the sixth draw
+and uses additional records from the same sources. The optional XML
+comparison runs only on locally imported data and a loopback server.
 No third-party data or adaptations are checked in. Local statistical
 evaluation only. Do not use it for private or otherwise restricted material.
 

@@ -1,7 +1,8 @@
 //! A bounded, request-local index of likely proper names. It grants spelling
 //! exceptions only, never POS readings or immunity to grammar rules.
 use super::orthography::{
-    name_anchor, noun_in, place_after, place_before, technical, title_before, titled,
+    acronym, expanded_acronym, name_anchor, name_case, noun_in, place_after, place_before,
+    technical, title_before, titled,
 };
 use crate::{Language, Lexicon, Token};
 use std::collections::HashMap;
@@ -14,6 +15,8 @@ enum Evidence {
     Personal,
     Repeated,
     Subject,
+    Defined,
+    Initial,
 }
 
 // The same spelling must occupy a plausible nominal slot in two sentences.
@@ -45,6 +48,8 @@ impl Mentions {
         let mut pending = Vec::new();
         let mut subjects = HashMap::new();
         let mut positions = Vec::new();
+        let mut definitions = HashMap::new();
+        let mut initials = HashMap::new();
         let mut sentence = 0;
         let space = |i: usize| {
             i > 0
@@ -54,13 +59,63 @@ impl Mentions {
         };
         for (i, t) in tokens.iter().enumerate() {
             sentence += usize::from(t.first);
-            if !t.original_readings().is_empty()
-                || !t.raw.starts_with(char::is_uppercase)
-                || !(4..=40).contains(&t.raw.chars().count())
-            {
+            if !t.raw.starts_with(char::is_uppercase) {
                 continue;
             }
-            let native = titled(t.raw, ru);
+            // Link a full "First M. Last" only with a dictionary anchor.
+            // For two unknown names require the entire accented group to
+            // recur in a separate sentence, not just a repeated surname.
+            if !ru && initial_group(text, &tokens[i..]) {
+                let last = &tokens[i + 3];
+                if name_anchor(t, false) && last.original_readings().is_empty() {
+                    marks[i + 3] = Some(Evidence::Initial);
+                } else if name_anchor(last, false) && t.original_readings().is_empty() {
+                    marks[i] = Some(Evidence::Initial);
+                } else if t.original_readings().is_empty()
+                    && last.original_readings().is_empty()
+                    && !(t.raw.is_ascii() && last.raw.is_ascii())
+                    && t.raw.chars().count() >= 4
+                    && last.raw.chars().count() >= 4
+                {
+                    let (first, prior) = *initials
+                        .entry(&text[t.start..last.end])
+                        .or_insert((i, sentence));
+                    if prior < sentence {
+                        for j in [first, first + 3, i, i + 3] {
+                            marks[j] = Some(Evidence::Initial);
+                        }
+                    }
+                }
+            }
+            if !t.original_readings().is_empty() {
+                continue;
+            }
+            if !ru && t.raw.len() >= 3 && acronym(t.raw) {
+                // A verified expansion is stronger than a spelling neighbour.
+                // Later mentions need an exact case-sensitive match and a
+                // determiner, preposition, or predicate in the same sentence.
+                if expanded_acronym(text, tokens, i) {
+                    definitions.entry(t.raw).or_insert(sentence);
+                    marks[i] = Some(Evidence::Defined);
+                } else if definitions
+                    .get(t.raw)
+                    .is_some_and(|&start| start < sentence)
+                    && ((space(i)
+                        && matches!(
+                            tokens[i - 1].lower.as_str(),
+                            "the" | "of" | "for" | "at" | "by" | "in" | "from" | "to" | "with"
+                        ))
+                        || (space(i + 1) && (tokens[i + 1].has("VB") || tokens[i + 1].has("MD"))))
+                {
+                    marks[i] = Some(Evidence::Defined);
+                }
+                continue;
+            }
+            let length = t.raw.chars().count();
+            if !(4..=40).contains(&length) {
+                continue;
+            }
+            let native = name_case(t.raw, ru);
             if !(native || ru && titled(t.raw, false)) {
                 continue;
             }
@@ -142,10 +197,10 @@ impl Mentions {
                     marks[i] = Some(*source);
                 }
             }
-            if !native || t.raw.chars().count() < 5 {
+            if !native || length < 5 {
                 continue;
             }
-            if ru && !oblique && t.raw.chars().count() >= 6 {
+            if ru && !oblique && length >= 6 {
                 let after = space(i + 2).then(|| &tokens[i + 2]);
                 if let Some(lemma) = past_predicate(t, next, after) {
                     let prior = subjects.entry(t.raw).or_insert(Subject {
@@ -160,14 +215,27 @@ impl Mentions {
                     positions.push(i);
                 }
             }
+            let indeclinable = ru && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
             let subject = next.is_some_and(|n| {
                 if ru {
                     n.has("VB:Past:") || n.has("VB:Real:") || n.has("VB:Fut:")
                 } else {
                     n.has("VBD") || n.has("VBZ") || n.has("MD")
                 }
-            });
+            }) || (indeclinable && !oblique && spaced_predicate(text, &tokens[i..]))
+                || (!ru && !t.raw.is_ascii() && coordinated_subject(text, &tokens[i..]));
             let object = prev.is_some_and(|p| {
+                if indeclinable
+                    && (p.lower == "навстречу"
+                        || p.has("VB:Past:TRANS:")
+                            && space(i - 1)
+                            && tokens[i - 2]
+                                .readings
+                                .iter()
+                                .any(|r| r.pos.starts_with("NN:Anim:") && r.pos.ends_with(":Nom")))
+                {
+                    return true;
+                }
                 p.readings.iter().any(|r| {
                     r.pos.starts_with("VB")
                         && matches!(
@@ -178,6 +246,10 @@ impl Mentions {
                                 | "ask"
                                 | "visit"
                                 | "greet"
+                                | "entrust"
+                                | "invite"
+                                | "appoint"
+                                | "thank"
                                 | "встретить"
                                 | "видеть"
                                 | "увидеть"
@@ -225,13 +297,40 @@ impl Mentions {
         let Some(evidence) = self.0[i] else {
             return false;
         };
-        if choices.is_empty() {
+        if choices.is_empty() || matches!(evidence, Evidence::Defined) {
             return true;
+        }
+        if matches!(evidence, Evidence::Initial) {
+            // A known name may be stored without its accent. Retain alerts
+            // for transpositions, deleted/doubled letters and other close
+            // candidates that would also change an ASCII letter.
+            let lower: Vec<_> = t.lower.chars().collect();
+            return !choices.iter().any(|s| {
+                near(&lower, s)
+                    && (s.chars().count() != lower.len()
+                        || lower
+                            .iter()
+                            .copied()
+                            .zip(s.chars().flat_map(char::to_lowercase))
+                            .any(|(a, b)| a != b && a.is_ascii()))
+            });
         }
         if matches!(evidence, Evidence::Repeated | Evidence::Subject) {
             let lower: Vec<_> = t.lower.chars().collect();
-            return !choices.iter().any(|s| near(&lower, s))
-                || matches!(evidence, Evidence::Subject) && competing_names(lex, &lower, choices);
+            // A space inserted between two dictionary fragments is not a
+            // close name. Keep single-token neighbours and short splits
+            // actionable even for a repeated, apparently indeclinable name.
+            let long_invariant = lex.lang == Language::Russian
+                && lower.len() >= 7
+                && t.lower.ends_with(['и', 'о', 'у', 'е', 'ю', 'э', 'ё']);
+            return !choices.iter().any(|s| {
+                let split = long_invariant
+                    && s.split_once(' ').is_some_and(|(a, b)| {
+                        a.chars().count() >= 3 && b.chars().count() >= 3 && !b.contains(' ')
+                    });
+                !split && near(&lower, s)
+            }) || matches!(evidence, Evidence::Subject)
+                && competing_names(lex, &lower, choices);
         }
         // Bare adjacency and a commercial label cannot overrule corrections.
         // A title or geographical head is stronger evidence, but never hide
@@ -269,6 +368,65 @@ impl Mentions {
                     && rs.iter().all(|r| r.pos.starts_with("NN:Name:"))
             })
     }
+}
+
+fn initial_group(text: &str, ts: &[Token]) -> bool {
+    let [first, letter, dot, last, ..] = ts else {
+        return false;
+    };
+    letter.raw.len() == 1
+        && letter.raw.as_bytes()[0].is_ascii_uppercase()
+        && dot.raw == "."
+        && !letter.first
+        && !last.first
+        && &text[first.end..letter.start] == " "
+        && letter.end == dot.start
+        && &text[dot.end..last.start] == " "
+        && [first, last]
+            .iter()
+            .all(|t| (3..=40).contains(&t.raw.chars().count()) && name_case(t.raw, false))
+}
+
+fn spaced(text: &str, ts: &[Token]) -> bool {
+    ts.windows(2)
+        .all(|w| !w[1].first && &text[w[0].end..w[1].start] == " ")
+}
+
+// A probable indeclinable subject can be separated from its verb by a
+// single adjunct. Keep this bounded and forbid crossing another subject.
+fn spaced_predicate(text: &str, ts: &[Token]) -> bool {
+    let [_, modifier, next, ..] = ts else {
+        return false;
+    };
+    let index = if modifier.has("ADV")
+        || modifier.raw == "не"
+        || modifier.has("Ord:Masc:T")
+        || modifier.has("Ord:Fem:T")
+    {
+        2
+    } else if ts.len() >= 4
+        && matches!(modifier.lower.as_str(), "весь" | "всю" | "всё" | "все")
+        && noun_in(next, &["день", "вечер", "ночь", "утро", "неделя", "время"])
+    {
+        3
+    } else {
+        return false;
+    };
+    spaced(text, &ts[..=index])
+        && ts[index].readings.iter().any(|r| {
+            r.pos.starts_with("VB:Past:") && (r.pos.ends_with(":Masc") || r.pos.ends_with(":Fem"))
+        })
+}
+
+fn coordinated_subject(text: &str, ts: &[Token]) -> bool {
+    let [_, conjunction, owner, group, verb, ..] = ts else {
+        return false;
+    };
+    conjunction.raw == "and"
+        && matches!(owner.raw, "his" | "her" | "their")
+        && group.has("NNS")
+        && (verb.has("VBD") || verb.has("VBP") || verb.has("MD"))
+        && spaced(text, &ts[..5])
 }
 
 // Restrict the stronger Russian signal to unambiguous singular past verbs
