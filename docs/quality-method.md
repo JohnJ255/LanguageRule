@@ -145,13 +145,20 @@ python3 -B tests/eighth.py --download --reference-port 8081 --baseline-port 8012
 python3 -B tests/name_controls.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --next --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 3 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 4 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 5 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
 
 В `name_controls.py` форма — первое подходящее написание, с учётом
-регистра. Параметр `--sample 1|2|3` выбирает непересекающиеся блоки по
+регистра. Параметр `--sample 1|2|3|4|5` выбирает непересекающиеся блоки по
 120 форм в каждой группе; `--next` равнозначен `--sample 2`.
+Для русского в блоках 4 и 5 отдельно проверяются ещё по 120 фраз (группа `yo`).
+В них выбрано строчное кириллическое слово длиной от четырёх букв с явной
+«ё». Предложения, подходящие под отбор по дефису или заглавной букве,
+в эту группу не попадают. Считайте её отдельно от основных 480 фраз:
+обратное восстановление «ё» в тексте с «е» здесь не оценивается.
 Для каждого замечания отдельно учитывается пересечение с выбранной
 формой, а не просто наличие в тексте дефиса или заглавной буквы.
 `--ledger` выводит ключ «блок:язык:группа:фраза:замечание» (нумерация с 1),

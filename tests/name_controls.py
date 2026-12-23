@@ -20,11 +20,12 @@ from prose import utf16
 PATTERNS = {
     "compound": re.compile(r"(?<![\w'-])[^\W\d_]{3,}-[^\W\d_]{3,}(?![\w'-])"),
     "capital": re.compile(r"(?<=[^\W\d_] )[^\W\d_]{4,}(?![\w'-])"),
+    "yo": re.compile(r"(?<![\w'-])(?=[а-яё]{4,}(?![\w'-]))[а-яё]*ё[а-яё]*(?![\w'-])"),
 }
 
 
 def selected_form(text, group):
-    check = str.islower if group == "compound" else str.istitle
+    check = str.istitle if group == "capital" else str.islower
     return next((m for m in PATTERNS[group].finditer(text) if check(m[0])), None)
 
 
@@ -39,7 +40,7 @@ def location_counts(text, group, hits):
     return {"on_form": on, "elsewhere": len(hits) - on}
 
 
-def samples(lang, raw, count=120):
+def samples(lang, raw, count=120, *, yo_count=0):
     # Disallow every word making a text eligible for any old/new
     # word-choice draw, including reciprocal pairs and changed sentences.
     blocked = {s for pair in DIRECTIONS[lang].split() for s in pair.split("=")}
@@ -47,6 +48,10 @@ def samples(lang, raw, count=120):
     reserved = {text.casefold() for text in lab.CONTROLS[lang]}
     parts = re.compile(r"[^\W\d_]+")
     pools = {"compound": {}, "capital": {}}
+    if yo_count:
+        if lang != "ru" or yo_count < 0:
+            raise ValueError("invalid ё sample")
+        pools["yo"] = {}
     for line in io.BytesIO(raw):
         text = line.decode().rstrip("\r\n").split("\t", 2)[2]
         if not 25 <= len(text) <= 160 or any(c in text for c in "@<>\t/"):
@@ -55,6 +60,11 @@ def samples(lang, raw, count=120):
         match = selected_form(text, group)
         if match is None:
             group = "capital"
+            match = selected_form(text, group)
+        # Extra control only: never take a row from either ranked pool,
+        # even if it is not selected for the current block.
+        if match is None and yo_count and "ё" in text:
+            group = "yo"
             match = selected_form(text, group)
         if match is None:
             continue
@@ -68,14 +78,15 @@ def samples(lang, raw, count=120):
             bucket[name] = rank, text
     result = {}
     for group, bucket in pools.items():
+        required = yo_count if group == "yo" else count
         chosen = []
         for _, text in sorted(bucket.values()):
             if text.casefold() not in reserved:
                 reserved.add(text.casefold())
                 chosen.append(text)
-            if len(chosen) == count:
+            if len(chosen) == required:
                 break
-        if len(chosen) != count:
+        if len(chosen) != required:
             raise ValueError("incomplete shape sample")
         result[group] = chosen
     return result
@@ -83,9 +94,10 @@ def samples(lang, raw, count=120):
 
 def draw(lang, raw, number=1):
     """Keep older draws reproducible: reserve all earlier forms in rank order."""
-    if number not in (1, 2, 3):
+    if number not in (1, 2, 3, 4, 5):
         raise ValueError("unknown sample")
-    complete = samples(lang, raw, 120 * number)
+    complete = samples(lang, raw, 120 * number,
+                       yo_count=120 * max(0, number - 3) if lang == "ru" else 0)
     return {group: texts[-120:] for group, texts in complete.items()}
 
 
@@ -147,8 +159,8 @@ if __name__ == "__main__":
     source.add_argument("--download", action="store_true")
     source.add_argument("--archives", type=Path)
     split = parser.add_mutually_exclusive_group()
-    split.add_argument("--sample", type=int, choices=(1, 2, 3), default=1,
-                       help="non-overlapping block of 120 forms per group")
+    split.add_argument("--sample", type=int, choices=(1, 2, 3, 4, 5), default=1,
+                       help="block of 120 forms per group; 4 and 5 include a Russian ё control")
     split.add_argument("--next", action="store_const", const=2, dest="sample",
                        help="alias for --sample 2")
     parser.add_argument("--ledger", action="store_true",

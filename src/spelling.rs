@@ -1,5 +1,7 @@
 //! Spelling is independent of tagging: a word can have a reading but be
 //! prohibited in a particular spelling variant. Search the graph directly.
+mod yo;
+
 use crate::{fsa::Fsa, morphology::title, valid_word, Language};
 use std::{
     collections::{HashMap, HashSet},

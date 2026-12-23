@@ -89,14 +89,33 @@ class Lab(unittest.TestCase):
         self.assertNotIn("plum", repr([row for row, _ in entries]))
 
     def test_shape_samples_reserve_all_earlier_blocks(self):
-        with patch.object(name_controls, "samples", side_effect=lambda l, r, n: {
+        with patch.object(name_controls, "samples", side_effect=lambda l, r, n, **k: {
                 "capital": list(range(n)), "compound": list(range(n))}):
-            slices = [name_controls.draw("en", b"", i) for i in (1, 2, 3)]
+            slices = [name_controls.draw("en", b"", i) for i in (1, 2, 3, 4, 5)]
             for group in ("compound", "capital"):
                 self.assertTrue(all(len(d[group]) == 120 for d in slices))
-                self.assertEqual([n for d in slices for n in d[group]], list(range(360)))
+                self.assertEqual([n for d in slices for n in d[group]], list(range(600)))
             with self.assertRaises(ValueError):
                 name_controls.draw("en", b"", 0)
+        with patch.object(name_controls, "samples", side_effect=lambda *args, yo_count: {
+                "yo": list(range(yo_count))}):
+            self.assertEqual(name_controls.draw("ru", b"", 4)["yo"], list(range(120)))
+            self.assertEqual(name_controls.draw("ru", b"", 5)["yo"], list(range(120, 240)))
+
+    def test_yo_control_is_separate_from_both_ranked_pools(self):
+        phrases = ["Стол стоял возле тёмно-синей двери.",
+                   "Вчера Борис принёс свёрток в гостиницу.",
+                   "В субботу вертолёт привез детали.",
+                   "Утром поливочная машина проехала вдоль аллеи."]
+        raw = "".join(f"{i}\trus\t{s}\n" for i, s in enumerate(phrases)).encode()
+        initial = name_controls.samples("ru", raw, 1)
+        extended = name_controls.samples("ru", raw, 1, yo_count=1)
+        self.assertEqual(extended.pop("yo"), phrases[2:3])
+        self.assertEqual(initial, extended)
+        self.assertEqual(name_controls.selected_form("Всё. 🙂 берёза растёт", "yo")[0], "берёза")
+        self.assertIsNone(name_controls.selected_form("🙂 ал-берёза, зимовьё2, Ёж", "yo"))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            name_controls.samples("ru", raw, 1, yo_count=2)
 
     def test_transfer_includes_two_distinct_contexts_for_each_direction(self):
         controls = dict(eighth.controls())

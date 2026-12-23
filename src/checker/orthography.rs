@@ -182,6 +182,10 @@ pub(super) fn title_before(prev: &Token, earlier: Option<&Token>, ru: bool) -> b
             &[
                 "академик",
                 "доктор",
+                "господин",
+                "госпожа",
+                "сударь",
+                "сударыня",
                 "профессор",
                 "граф",
                 "графиня",
@@ -207,6 +211,11 @@ pub(super) fn title_before(prev: &Token, earlier: Option<&Token>, ru: bool) -> b
         && matches!(
             prev.raw,
             "Professor"
+                | "Mr"
+                | "Mrs"
+                | "Ms"
+                | "Dr"
+                | "Prof"
                 | "Doctor"
                 | "Sir"
                 | "Lady"
@@ -484,7 +493,7 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // not any combination of attested words ("three-days" stays visible).
     let tail = lex.analyze(participle);
     let left = noun.to_ascii_lowercase();
-    if super::derived::licensed(&left, participle, &base, &tail, None, Some(head)) {
+    if super::derived::licensed(lex, &left, participle, &base, &tail, None, Some(head)) {
         return true;
     }
     // A multiplier must introduce a frequency, not a duration or

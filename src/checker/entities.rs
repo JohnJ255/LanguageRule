@@ -8,7 +8,9 @@ use crate::{Language, Lexicon, Token};
 use std::collections::HashMap;
 
 pub(super) mod english;
+mod frames;
 mod invariant;
+mod personal;
 
 #[derive(Clone, Copy)]
 enum Evidence {
@@ -26,6 +28,7 @@ enum Evidence {
     Regnal,
     Qualified,
     Invariant(invariant::Anchor),
+    Local(frames::Frame),
 }
 
 // The same spelling must occupy a plausible nominal slot in two sentences.
@@ -359,6 +362,9 @@ impl Mentions {
                 }
             }
         }
+        // These frames license a particular position, not a new entry in
+        // the request's introduction or repetition maps.
+        frames::mark(text, tokens, ru, &mut marks);
         Self(marks)
     }
 
@@ -366,6 +372,9 @@ impl Mentions {
         let Some(evidence) = self.0[i] else {
             return false;
         };
+        if let Evidence::Local(frame) = evidence {
+            return frame.permits(lex, t, choices);
+        }
         if choices.is_empty() || matches!(evidence, Evidence::Defined) {
             return true;
         }
@@ -582,6 +591,9 @@ fn qualified_name(text: &str, ts: &[Token], i: usize) -> bool {
 // title or another person. Never generalize this to any capitalized owner:
 // a venue noun and a local anchor are both required.
 pub(super) fn proprietor<'a>(text: &str, ts: &[Token<'a>], i: usize) -> Option<&'a str> {
+    if let Some(stem) = i.checked_sub(1).and_then(|j| frames::owner(text, ts, j)) {
+        return Some(stem);
+    }
     let t = &ts[i];
     let stem = t
         .raw

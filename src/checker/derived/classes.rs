@@ -190,6 +190,14 @@ fn hue(s: &str) -> bool {
     )
 }
 
+// Only the first hue can be weakened. Require a real adjective reading
+// as well as a colour stem: a suffix alone would also admit "foolish".
+pub(super) fn shade(s: &str) -> bool {
+    hue(s)
+        || s.strip_suffix("ish")
+            .is_some_and(|base| hue(base) || matches!(base, "redd" | "blu" | "whit" | "purpl"))
+}
+
 // A clock reading and a musical time signature both contain two numbers.
 // They use different ranges and need a phrase that establishes their role.
 fn numbers(stem: &str, tail: &str, prev: &str, next: Option<&Token>) -> bool {
@@ -254,6 +262,7 @@ fn numbers(stem: &str, tail: &str, prev: &str, next: Option<&Token>) -> bool {
 // Used by the spelling checks and the one-component repair filter, so
 // an inflected alternative cannot bypass the model that licenses it.
 pub(in crate::checker) fn licensed(
+    lex: &crate::Lexicon,
     stem: &str,
     tail: &str,
     left: &[Reading],
@@ -290,8 +299,64 @@ pub(in crate::checker) fn licensed(
     if noun && paired_noun(stem, right) {
         return true;
     }
+    // A determiner plus an unknown word can still anchor a participial
+    // adjective. Check the unknown token independently; never consume it
+    // or let this weaker signal license bare pairs such as "three-year".
+    let possible_head = previous.is_some_and(|p| p.has("DT") || p.has("PRP$"))
+        && next.is_some_and(|n| {
+            n.original_readings().is_empty()
+                && n.raw.len() >= 3
+                && n.raw.chars().all(char::is_alphabetic)
+        });
+    if super::roles::property(
+        lex,
+        stem,
+        tail,
+        left,
+        right,
+        attribute || possible_head,
+        head || possible_head,
+    ) {
+        return true;
+    }
+    if super::roles::licensed(stem, tail, left, right, previous, head, attribute) {
+        return true;
+    }
 
     if cardinal {
+        // Multiples of a fractional unit take plural agreement. An
+        // arbitrary plural measurement cannot serve as a denominator.
+        if next.is_some_and(|n| n.lower == "of")
+            && !matches!(
+                stem,
+                "zero" | "hundred" | "thousand" | "million" | "billion"
+            )
+            && right.iter().any(|r| {
+                (if stem == "one" {
+                    super::common(&r.pos)
+                } else {
+                    r.pos == "NNS"
+                }) && matches!(
+                    r.lemma.as_str(),
+                    "half"
+                        | "quarter"
+                        | "third"
+                        | "fourth"
+                        | "fifth"
+                        | "sixth"
+                        | "seventh"
+                        | "eighth"
+                        | "ninth"
+                        | "tenth"
+                        | "twelfth"
+                        | "sixteenth"
+                        | "hundredth"
+                        | "thousandth"
+                )
+            })
+        {
+            return true;
+        }
         if right.iter().any(|r| r.pos == "CD") && numbers(stem, tail, prev, next) {
             return true;
         }
@@ -332,6 +397,15 @@ pub(in crate::checker) fn licensed(
                     | "person"
                     | "member"
                     | "family"
+                    | "parent"
+                    | "adult"
+                    | "child"
+                    | "dollar"
+                    | "cent"
+                    | "euro"
+                    | "yen"
+                    | "franc"
+                    | "peso"
                     | "language"
                     | "subject"
                     | "course"
@@ -339,6 +413,10 @@ pub(in crate::checker) fn licensed(
                     | "volume"
                     | "count"
                     | "strike"
+                    | "star"
+                    | "point"
+                    | "grade"
+                    | "rank"
             )
         {
             return true;
@@ -359,7 +437,7 @@ pub(in crate::checker) fn licensed(
         && (matches!(
             (stem, tail),
             ("east", "west") | ("west", "east") | ("north", "south") | ("south", "north")
-        ) || attribute && stem != tail && hue(stem) && hue(tail)
+        ) || attribute && stem != tail && shade(stem) && hue(tail)
             || attribute
                 && tail == "sized"
                 && matches!(stem, "full" | "medium" | "small" | "large"))

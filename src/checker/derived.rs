@@ -4,6 +4,7 @@ use super::orthography::titled;
 use crate::{Lexicon, Speller, Token};
 
 mod classes;
+mod roles;
 pub(super) use classes::licensed;
 
 pub(super) enum Decision {
@@ -51,7 +52,7 @@ pub(super) fn classify(
         }
     }
     if base.len() < 3
-        || tail.len() < 3
+        || (tail.len() < 3 && tail != "up")
         || !(base.bytes().all(|b| b.is_ascii_lowercase()) || titled(base, false))
         || !(tail.bytes().all(|b| b.is_ascii_lowercase())
             || titled(base, false) && titled(tail, false))
@@ -62,8 +63,15 @@ pub(super) fn classify(
     }
     let left_known = speller.accepts(base);
     let right_known = speller.accepts(tail);
+    if !left_known && right_known && !speller.forbidden(base) && roles::bound_scale(lex, base, tail)
+    {
+        return Accept;
+    }
     if left_known != right_known {
         if let Some(word) = classes::repair(lex, speller, base, tail, left_known) {
+            return Correct(word);
+        }
+        if let Some(word) = roles::repair(lex, speller, base, tail, left_known, previous, next) {
             return Correct(word);
         }
     }
@@ -105,7 +113,38 @@ pub(super) fn classify(
     let adj = right.iter().any(|r| r.pos == "JJ");
     let past = right.iter().any(|r| r.pos == "VBN");
     let cardinal = left.iter().any(|r| r.pos == "CD");
-    if licensed(stem, tail, &left, &right, previous, next) {
+    // In "my week off", off is a separate particle, not a second
+    // noun. A whole-word edit such as "lay-off" changes the meaning.
+    if tail == "off"
+        && right.iter().any(|r| r.pos == "RP")
+        && left.iter().any(|r| {
+            (common(&r.pos) || r.pos == "NNS")
+                && matches!(r.lemma.as_str(), "hour" | "day" | "week" | "month" | "year")
+        })
+        && previous.is_some_and(|p| {
+            p.has("DT")
+                || p.has("PRP$")
+                || p.has("CD")
+                || p.readings.iter().any(|r| {
+                    r.pos.starts_with("VB")
+                        && matches!(r.lemma.as_str(), "take" | "get" | "have" | "request")
+                })
+        })
+        // "But" and "if" also have noun readings; they do not provide
+        // a nominal head after the time phrase. Likewise for start/end
+        // predicates and temporal adjuncts.
+        && (!head || next.is_some_and(|n| {
+            n.original_readings().iter().any(|r| r.pos == "CC")
+                || matches!(n.lower.as_str(), "last" | "next" | "tomorrow" | "yesterday" | "today")
+                || n.original_readings().iter().any(|r| {
+                    matches!(r.pos.as_str(), "VBZ" | "VBP" | "VBD")
+                        && matches!(r.lemma.as_str(), "start" | "end" | "begin" | "finish" | "fall")
+                })
+        }))
+    {
+        return Correct(format!("{base} {tail}"));
+    }
+    if licensed(lex, stem, tail, &left, &right, previous, next) {
         return Accept;
     }
     // "early" has both adjective and adverb readings. Only allow its

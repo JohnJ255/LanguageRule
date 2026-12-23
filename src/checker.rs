@@ -1,5 +1,6 @@
 mod derived;
 mod entities;
+mod geography;
 mod orthography;
 mod ranking;
 mod resolve;
@@ -727,6 +728,7 @@ impl Checker {
             }
             if t.ignore_spelling
                 || self.speller.accepts(&w)
+                || (ru && self.speller.attested_yo(&w, &self.lexicon))
                 || (!ru && self.speller.closed_noun(t))
                 || (ru
                     && t.lower
@@ -847,6 +849,8 @@ impl Checker {
             // here but a misspelling outside this particular group.
             if entities.protects(i, t, &self.lexicon, &replacements)
                 || orthography::name(text, tokens, i, &self.lexicon, &replacements)
+                || (geography::local_place(text, tokens, i, ru, &replacements)
+                    && !self.speller.forbidden(&w))
                 || (!ru
                     && replacements.is_empty()
                     && w.contains('-')
