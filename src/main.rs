@@ -4,6 +4,8 @@ use std::{collections::HashMap, env, io, path::Path};
 use std::{collections::HashSet, sync::Arc, thread};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+mod healthcheck;
+
 fn respond(request: Request, status: u16, value: Value) {
     let body = Response::from_string(value.to_string())
         .with_status_code(status)
@@ -183,6 +185,9 @@ fn check(request: &mut Request, packs: &Packs, partial: bool) -> Result<Value, u
 }
 
 fn main() -> io::Result<()> {
+    if env::args().any(|a| a == "--healthcheck") {
+        return healthcheck::ready();
+    }
     let root = env::var("PROOF_DATA").unwrap_or_else(|_| "/data".into());
     let host = env::var("PROOF_BIND").unwrap_or_else(|_| "127.0.0.1".into());
     let only_morphology = env::args().any(|a| a == "--morphology-only");

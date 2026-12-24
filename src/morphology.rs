@@ -92,7 +92,8 @@ pub struct Forms {
     /// Заполнено только при `confirmed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lemma: Option<String>,
-    /// Другие подтверждённые формы в нижнем регистре без повторов.
+    /// Другие подтверждённые формы без повторов. Нижний регистр предпочтителен,
+    /// но только если он сохраняет однозначность разбора.
     pub forms: BTreeSet<String>,
 }
 
@@ -331,9 +332,12 @@ impl Lexicon {
     }
 
     /// Возвращает только формы, для которых повторный анализ подтверждает
-    /// ту же лемму и группу тегов. Исходное слово исключается. При превышении
-    /// 256 подтверждённых вариантов результат `ambiguous`, а не усечённый список.
-    /// Для [`Language::Text`] группу определяет часть тега до первого `:`.
+    /// ту же лемму и группу тегов. Если написание в нижнем регистре не проходит
+    /// проверку, сохраняется словарный регистр. Исходное слово исключается без
+    /// учёта регистра. При превышении 256 подтверждённых альтернатив результат
+    /// `ambiguous`, а не усечённый список.
+    /// Для [`Language::Text`] ключ леммы чувствителен к регистру, а группу
+    /// определяет часть тега до первого `:`.
     pub fn forms(&self, word: &str) -> Forms {
         let empty = |status| Forms {
             status,
@@ -346,23 +350,39 @@ impl Lexicon {
         };
         let lemma = selected.lemma.to_lowercase();
         let group = family(&selected.pos, self.lang);
-        let belongs =
-            |r: &Reading| r.lemma.to_lowercase() == lemma && family(&r.pos, self.lang) == group;
+        let belongs = |r: &Reading| {
+            let same = match self.lang {
+                Language::Text => r.lemma == selected.lemma,
+                _ => r.lemma.to_lowercase() == lemma,
+            };
+            same && family(&r.pos, self.lang) == group
+        };
         if !readings.iter().all(belongs) {
             return empty("ambiguous");
         }
-        let mut forms = BTreeSet::new();
         // Confirm the full set of readings, never merely the generated tag.
+        let confirmed = |surface: &str| {
+            let readings = self.analyze(surface);
+            !readings.is_empty() && readings.iter().all(belongs)
+        };
+        let input = word.to_lowercase();
+        let mut forms = BTreeSet::new();
         for form in self.generate(&selected.lemma, |pos| family(pos, self.lang) == group) {
-            let candidate = self.analyze(&form);
-            if !candidate.is_empty() && candidate.iter().all(belongs) {
-                forms.insert(form.to_lowercase());
-                if forms.len() > 256 {
-                    return empty("ambiguous");
-                }
+            let lower = form.to_lowercase();
+            if lower == input || !confirmed(&form) {
+                continue;
+            }
+            // Lowercasing a name can produce an unknown or unrelated word.
+            // Ordinary lowercase candidates need no second lookup.
+            forms.insert(if lower == form || confirmed(&lower) {
+                lower
+            } else {
+                form
+            });
+            if forms.len() > 256 {
+                return empty("ambiguous");
             }
         }
-        forms.remove(&word.to_lowercase());
         Forms {
             status: "confirmed",
             lemma: Some(selected.lemma.clone()),

@@ -39,7 +39,8 @@ invented for testing.
 ```
 
 Use a short code of two to eight lowercase ASCII letters. The locale must start
-with it. Record the actual license and origin of **your** contributions. A
+with it. The code `parity` is reserved for a field in the `/coverage` response.
+Record the actual license and origin of **your** contributions. A
 manifest does not change the terms of external dictionaries.
 
 **2. Lexicon** — `lexicon.tsv` (optional). Each row contains a surface form,
@@ -55,6 +56,8 @@ dai	dai	NUM
 The part before the first colon groups inflections into families. Rules can
 inspect the rest of the tag. This is an in-memory lexicon; it does not guess
 paradigms for unknown words. Comments start with `#`.
+The `/forms` endpoint preserves dictionary case when the lowercase spelling
+does not unambiguously resolve to the same lemma and tag family.
 
 **3. Rule** — `rules/agreement.xml`:
 

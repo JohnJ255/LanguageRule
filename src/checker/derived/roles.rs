@@ -232,10 +232,22 @@ pub(super) fn possessive(lex: &Lexicon, tail: &str, right: &[Reading], counted: 
             ))
             && lex.analyze(base).iter().any(|r| common(&r.pos))
     };
-    if let Some(participle) = right.iter().find(|r| r.pos == "VBN") {
-        return noun(&participle.lemma);
+    if right.iter().any(|r| r.pos == "VBN" && noun(&r.lemma)) {
+        return true;
     }
-    right.iter().any(|r| r.pos == "JJ") && (noun(root) || noun(&format!("{root}e")))
+    // Adjectives without a verbal reading can have a changed stem.
+    // Do not treat any -ed string as a word: the full adjective as
+    // well as the reconstructed possession must have a lexical entry.
+    right.iter().any(|r| r.pos == "JJ")
+        && (noun(root)
+            || noun(&format!("{root}e"))
+            || root
+                .strip_suffix('i')
+                .is_some_and(|s| noun(&format!("{s}y")))
+            || root.len() > 3
+                && root.is_ascii()
+                && root.as_bytes()[root.len() - 1] == root.as_bytes()[root.len() - 2]
+                && noun(&root[..root.len() - 1]))
 }
 
 // Ordinary verbs converted to count nouns are poor evidence of a
@@ -477,7 +489,8 @@ pub(super) fn ordinal(s: &str) -> bool {
             | "tenth"
             | "eleventh"
             | "twelfth"
-    )
+    ) || s.ends_with("teenth")
+        || s.ends_with("tieth")
 }
 
 pub(super) fn licensed(

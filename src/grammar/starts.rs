@@ -6,6 +6,75 @@ use std::{borrow::Cow, collections::HashMap};
 
 mod finite;
 
+// Dense leading POS tests are common in English. The ordinary lexical
+// index is intentionally conservative and falls back to a full scan on
+// dense matches. Here the key includes *all* observable fields for this
+// restricted class of tests, so positive as well as negative results can
+// be shared. Never use this index during mutable disambiguation.
+#[derive(Default)]
+pub(super) struct PosIndex {
+    classes: Vec<(usize, bool)>,
+    slots: Vec<usize>,
+    hits: Vec<usize>,
+}
+
+impl PosIndex {
+    pub(super) fn starts(
+        &mut self,
+        pattern: &Pattern,
+        ts: &[Token],
+        budget: &mut usize,
+    ) -> Result<Option<&[usize]>> {
+        let first = &pattern.parts[0];
+        let [p] = first.tests.as_slice() else {
+            return Ok(None);
+        };
+        if ts.len() < 48
+            || first.min == 0
+            || first.max == 0
+            || pattern.raw
+            || !matches!(p.word, Test::Any)
+            || !matches!(p.tag, Test::Regex(_))
+            || !matches!(p.chunk, Test::Any)
+            || p.reference.is_some()
+            || p.lexical_context
+            || !p.exceptions.is_empty()
+        {
+            return Ok(None);
+        }
+        if self.slots.is_empty() {
+            let mut lookup = HashMap::new();
+            for (i, t) in ts.iter().enumerate() {
+                let tags: Vec<_> = t.readings.iter().map(|r| r.pos.as_str()).collect();
+                let key = (tags, t.raw.is_empty(), t.last, t.space);
+                let slot = lookup.entry(key).or_insert_with(|| {
+                    self.classes.push((i, false));
+                    self.classes.len() - 1
+                });
+                self.slots.push(*slot);
+            }
+        }
+        if self.classes.len() * 2 > ts.len() {
+            return Ok(None);
+        }
+        for (i, accepted) in &mut self.classes {
+            *accepted = first.accepts(ts, *i, &[], false);
+        }
+        self.hits.clear();
+        self.hits.extend(
+            self.slots
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &slot)| self.classes[slot].1.then_some(i)),
+        );
+        // A failed mandatory first test spends exactly one step.
+        *budget = budget
+            .checked_sub(ts.len() - self.hits.len())
+            .ok_or("pattern work limit")?;
+        Ok(Some(&self.hits))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Starts<'a> {
     groups: Vec<Vec<usize>>,
@@ -321,6 +390,66 @@ mod tests {
     use super::*;
     use crate::grammar::{Cache, Document};
     use crate::{tokenize, Lexicon};
+
+    #[test]
+    fn pos_classes_preserve_paths_and_budget_including_repetitions_and_boundaries() {
+        let lex = Lexicon::from_tsv("ra\tra\tN\nra\tri\tV\nka\tka\tN\n").unwrap();
+        let input = "ra ka ra. ka ba! ka ra ka. ".repeat(10);
+        let mut ts = tokenize(&lex, &input);
+        ts[0].prefer(|s| s == "N");
+        let ts = crate::tokens::anchored(ts);
+        let mut pos = PosIndex::default();
+        for (start, eligible) in [
+            (r#"postag="N|V" min="1" max="3""#, true),
+            (r#"postag="N" spacebefore="no""#, true),
+            (r#"postag="UNKNOWN|SENT_END""#, true),
+            (r#"postag="SENT_START|N" skip="1""#, true),
+            (r#"postag="N" negate_pos="yes""#, true),
+            (r#"postag="N" min="0""#, false),
+            (r#"postag="N" chunk="B-VP""#, false),
+        ] {
+            for raw in ["yes", "no"] {
+                let xml = format!(
+                    r#"<pattern raw_pos="{raw}"><token postag_regexp="yes" {start}/><token>ka</token></pattern>"#
+                );
+                let pat = Pattern::parse(
+                    Document::parse(&xml).unwrap().root_element(),
+                    &mut Cache::new(),
+                )
+                .unwrap();
+                let mut budget = 10_000;
+                let starts = pos.starts(&pat, &ts, &mut budget).unwrap();
+                assert_eq!(starts.is_some(), eligible && raw == "no", "{xml}");
+                let Some(starts) = starts else { continue };
+                let mut remaining = 10_000;
+                let expected: Vec<_> = (0..ts.len())
+                    .filter_map(|i| pat.find(&ts, i, &mut remaining).unwrap())
+                    .collect();
+                let actual: Vec<_> = starts
+                    .iter()
+                    .filter_map(|&i| {
+                        let mut path = Vec::new();
+                        pat.extend_from(&ts, i, &mut path, &mut budget, true)
+                            .unwrap()
+                            .then_some(path)
+                    })
+                    .collect();
+                assert_eq!((actual, budget), (expected, remaining), "{xml}");
+            }
+        }
+    }
+
+    #[test]
+    fn literals_prefer_normalized_surface_and_preserve_unicode_lowercasing() {
+        for (expected, word, lower) in [
+            ("mix", "MiX", None),
+            ("kite", "Kite", None),
+            ("i\u{307}", "İ", None),
+            ("'s", "’s", Some("'s")),
+        ] {
+            assert!(Test::Literal(expected.into(), false).matches(word, lower));
+        }
+    }
 
     #[test]
     fn finite_keys_preserve_unicode_clitics_and_work_on_short_and_long_inputs() {

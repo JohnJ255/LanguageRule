@@ -29,13 +29,28 @@ pub struct Pack {
 /// Набор установленных языков. Не подставляет другой язык при отсутствии нужного.
 pub struct Packs(BTreeMap<String, Pack>);
 
+fn valid_code(code: &str) -> bool {
+    // /coverage puts language codes alongside this boolean field.
+    code != "parity"
+        && (2..=8).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+#[test]
+fn language_codes_cannot_shadow_coverage_metadata() {
+    assert!(!valid_code("parity"));
+    assert!(valid_code("parityx"));
+    assert!(valid_code("xx"));
+}
+
 impl Packs {
     /// Загружает по пакету из каждого выбранного подкаталога.
     ///
     /// * `resources` — корень отдельно импортированных ресурсов для адаптеров
     ///   `lt68-ru` и `lt68-en`. Адаптер `text` не читает этот каталог.
     /// * `directory` — каталог пакетов. В каждом подкаталоге, названном коротким
-    ///   кодом языка, нужен `language.json`. Для `text` необязателен `lexicon.tsv`.
+    ///   кодом языка, нужен `language.json`. Код `parity` зарезервирован.
+    ///   Для `text` необязателен `lexicon.tsv`.
     /// * `selection` — `None` для всех языков или список кодов через запятую,
     ///   например `Some("ru,en")`. Полные метки локалей сюда не передаются.
     /// * `morphology_only` — при `true` не загружаются правила и орфография.
@@ -80,8 +95,7 @@ impl Packs {
             let manifest: Manifest = serde_json::from_slice(&fs::read(&file)?)
                 .map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
             let mut tags = manifest.locale.split('-');
-            if !(2..=8).contains(&code.len())
-                || !code.bytes().all(|b| b.is_ascii_lowercase())
+            if !valid_code(code)
                 || tags.next() != Some(code)
                 || tags.any(|s| {
                     s.is_empty() || s.len() > 8 || !s.bytes().all(|b| b.is_ascii_alphanumeric())

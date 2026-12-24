@@ -197,6 +197,22 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "She wrote the word \"high-school\".",
         "They saw a science-fiction film.",
         "The bus-stop sign fell.",
+        "They arranged a three-county rural survey.",
+        "They arranged a three-county\u{a0}rural survey.",
+        "She proposed a two-factor unusual mathematical model.",
+        "We tested a six-lane  wooden bridge.",
+        "A ninth-chapter revision arrived.",
+        "The seventeenth-century medical journal survived.",
+        "The fourth-season musical episode aired.",
+        "We cut a recycled-paper envelope.",
+        "They sold a polished-stone outdoor bench.",
+        "The team can self-organize.",
+        "We need to self-administer the treatment.",
+        "An ultra-thin protective layer appeared.",
+        "The half-finished wooden fence collapsed.",
+        "We ordered the extra-soft cotton sheets.",
+        "They studied pseudo-nationalism.",
+        "She drew a three-sided triangular sign.",
     ] {
         let found = check(text);
         assert!(found.is_empty(), "{text}: {found:?}");
@@ -339,6 +355,23 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "I ran miles-long.",
         "They traveled for miles-long.",
         "They preferred the solar-systems effect.",
+        "A three-county rural. Survey teams arrived.",
+        "A three-county rural, survey teams arrived.",
+        "They proposed a three-county rural\nsurvey.",
+        "They chose a three-county rural and urban survey.",
+        "They planned a three-county rural in winter.",
+        "They announced a three-county unusual rural wooden structure.",
+        "Another three-countty rural survey opened.",
+        "They mapped a three-counties rural district.",
+        "They prepared an eighth-chapters revision.",
+        "They published a ninth-faster estimate.",
+        "They visited a ninth-chapter.",
+        "A recycled-papper envelope vanished.",
+        "They sold a polished-stones outdoor bench.",
+        "They can self-chair.",
+        "She has to self-organizze.",
+        "The ultra-tables arrived.",
+        "The completely-unusual wooden bridge collapsed.",
     ] {
         let word = text
             .split_whitespace()
@@ -408,6 +441,25 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
             " report.",
         ),
         ("The ", "hihger-paying", "higher-paying", " job opened."),
+        (
+            "They planned a ",
+            "three-counties",
+            "three-county",
+            " rural survey.",
+        ),
+        (
+            "We changed the ",
+            "ninth-chapters",
+            "ninth-chapter",
+            " revision.",
+        ),
+        ("He designed a ", "two‑lanes", "two‑lane", " wooden bridge."),
+        (
+            "He found an ",
+            "extremely-unusual",
+            "extremely unusual",
+            " object.",
+        ),
     ] {
         let text = format!("🙂 {left}{wrong}{end}");
         let errors = check(&text);

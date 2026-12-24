@@ -850,7 +850,8 @@ impl Checker {
                         }
                     }
                 }
-                match derived::classify(&self.lexicon, &self.speller, &w, before, after) {
+                let complement = derived::following(text, t, &tokens[i + 1..], after);
+                match derived::classify(&self.lexicon, &self.speller, &w, before, complement) {
                     derived::Decision::Accept => continue,
                     derived::Decision::Correct(mut value) => {
                         if let Some((_, sep)) = t.raw.match_indices(['‐', '‑']).next() {

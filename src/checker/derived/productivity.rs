@@ -91,7 +91,17 @@ fn prefixed(stem: &str, tail: &str, right: &[Reading], modifier: bool) -> bool {
     let nominal = noun(right) || has(right, "NNS");
     match stem {
         "non" => nominal || adjective || participle,
-        "quasi" | "pseudo" | "neo" | "semi" => adjective || participle || nominal && modifier,
+        "quasi" | "pseudo" | "neo" | "semi" => {
+            adjective
+                || participle
+                || nominal && (modifier || super::constructions::abstract_head(tail))
+        }
+        // Degree prefixes are bound to the adjective, not to the
+        // following noun. Their own POS can be missing or nominal.
+        "ultra" | "super" | "extra" | "half" => {
+            modifier && adjective && !has(right, "NNS") && !has(right, "CD")
+        }
+        "ever" => modifier && participle,
         "pre" | "post" | "anti" | "pro" | "counter" | "sub" => {
             adjective || modifier && (noun(right) || participle)
         }
@@ -298,6 +308,17 @@ pub(super) fn licensed(
         return false;
     }
     if action(stem, right, previous, next) {
+        return true;
+    }
+    // The reflexive prefix can attach to a verb that is not itself
+    // listed with the prefix. The infinitive slot and an independent
+    // verb reading both matter: a noun converted to a verb ("chair")
+    // alone is weak evidence, even after a modal.
+    if stem == "self"
+        && previous.is_some_and(|t| t.has("TO") || t.has("MD"))
+        && !noun(right)
+        && right.iter().any(|r| r.pos == "VB" && r.lemma == tail)
+    {
         return true;
     }
     // A rank can combine with a superlative but not a comparative.

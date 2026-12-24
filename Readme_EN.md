@@ -95,6 +95,20 @@ These are reproducible test limits, not minimum requirements. Add
 For just the lexicon, append `--morphology-only` **after** the image name.
 That mode skips grammar compilation and does not start port 8010.
 
+Run `docker exec <name> languagerule --healthcheck` to check readiness
+inside a full-service container. It probes both loopback ports for every
+loaded language without loading the dictionaries a second time. Disabled
+proofreading and morphology-only mode intentionally fail this probe.
+
+For a paced 12-hour stability test of the RU/EN service on Docker with
+cgroup v2, run `python3 -B tests/soak.py --image proof-local:6.8 --seconds 43200`.
+This uses one disposable 256 MiB container without swap and two loopback
+ports (default 24870 and 24871, set the first via `--port`). Two clients
+check synthetic paragraphs, UTF-16 offsets, dictionaries, isolation of
+personal words and invalid input. Require exit code 0 and `soak complete`.
+The driver reports per-window latency and cumulative counts, not throughput
+at saturation.
+
 In another terminal:
 
 ```sh

@@ -93,11 +93,12 @@ def samples(lang, raw, count=120, *, yo_count=0):
 
 
 BLOCKS = tuple(range(1, 12))
+EN_ONLY = (12, 13)
 
 
 def draw(lang, raw, number=1):
     """Keep older draws reproducible: reserve all earlier forms in rank order."""
-    if number not in BLOCKS:
+    if number not in BLOCKS and not (lang == "en" and number in EN_ONLY):
         raise ValueError("unknown sample")
     complete = samples(lang, raw, 120 * number,
                        yo_count=120 * max(0, number - 3) if lang == "ru" else 0)
@@ -201,8 +202,8 @@ if __name__ == "__main__":
     source.add_argument("--download", action="store_true")
     source.add_argument("--archives", type=Path)
     split = parser.add_mutually_exclusive_group()
-    split.add_argument("--sample", type=int, choices=BLOCKS, default=1,
-                       help="block of 120 forms per group; from 4 also a Russian ё control")
+    split.add_argument("--sample", type=int, choices=BLOCKS + EN_ONLY, default=1,
+                       help="120 forms per group; 4–11 include a Russian ё control, 12–13 English only")
     split.add_argument("--next", action="store_const", const=2, dest="sample",
                        help="alias for --sample 2")
     parser.add_argument("--ledger", action="store_true",
@@ -212,5 +213,5 @@ if __name__ == "__main__":
     for name in ("reference", "baseline", "candidate"):
         parser.add_argument("--" + name + "-port", required=True, type=int)
     options = parser.parse_args()
-    for code in ("ru", "en"):
+    for code in (("en",) if options.sample in EN_ONLY else ("ru", "en")):
         evaluate(code, draw(code, lab.verified(code, options.archives), options.sample), options)

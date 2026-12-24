@@ -60,6 +60,10 @@ impl<'a> Token<'a> {
         self.readings.iter().any(|r| r.pos.starts_with(prefix))
     }
     pub(crate) fn prefer(&mut self, keep: impl Fn(&str) -> bool) {
+        // Neither the empty subset nor the full set changes a token.
+        if self.readings.len() < 2 {
+            return;
+        }
         let subset: Vec<_> = self
             .readings
             .iter()

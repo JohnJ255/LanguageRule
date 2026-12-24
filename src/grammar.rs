@@ -130,9 +130,11 @@ impl Test {
         match self {
             Self::Any => true,
             Self::Literal(expected, true) => s == expected,
-            Self::Literal(expected, false) => {
-                lower.map_or_else(|| s.to_lowercase() == *expected, |v| v == expected)
-            }
+            Self::Literal(expected, false) => match lower {
+                Some(v) => v == expected,
+                None if s.is_ascii() => s.eq_ignore_ascii_case(expected),
+                None => s.to_lowercase() == *expected,
+            },
             Self::Regex(r) => {
                 // A split clitic already has a canonical apostrophe for
                 // literal tests. Regex guards (e.g. a capitalized holiday)
@@ -642,6 +644,20 @@ impl Pattern {
         path: &mut Vec<Capture>,
         budget: &mut usize,
     ) -> Result<bool> {
+        self.extend_from(ts, at, path, budget, false)
+    }
+
+    // Only the immutable POS index can prove the first token. Even for
+    // that token the work charge, repetitions and all captures must stay
+    // identical to an exhaustive search at the original position.
+    fn extend_from(
+        &self,
+        ts: &[Token],
+        at: usize,
+        path: &mut Vec<Capture>,
+        budget: &mut usize,
+        first_proven: bool,
+    ) -> Result<bool> {
         spend(budget)?;
         let Some(part) = self.parts.get(path.len()) else {
             for group in &self.unify {
@@ -651,7 +667,8 @@ impl Pattern {
             }
             return Ok(true);
         };
-        let mut end = at;
+        debug_assert!(!first_proven || (path.is_empty() && at < ts.len() && part.max > 0));
+        let mut end = at + usize::from(first_proven);
         while end < ts.len() && end - at < part.max && (end == at || !ts[end - 1].last) {
             if end > at {
                 spend(budget)?
@@ -1452,6 +1469,7 @@ impl Grammar {
         let mut starts: HashMap<&str, Vec<usize>> = HashMap::new();
         let all: Vec<_> = (0..tokens.len()).collect();
         let mut repeated = starts::Starts::new(tokens);
+        let mut pos = starts::PosIndex::default();
         // Reuse only allocation capacity across attempts. Captures and
         // exceptions have separate paths, both reset before every probe.
         let mut path = Vec::new();
@@ -1503,15 +1521,24 @@ impl Grammar {
                     }
                 }
             }
-            let indices = match indices {
-                Some(found) => found,
-                None => repeated
-                    .sparse(&rule.pattern, tokens, &mut budget)?
-                    .unwrap_or(&all),
+            let (indices, first_proven) = if let Some(found) = indices {
+                (found, false)
+            } else if let Some(found) = pos.starts(&rule.pattern, tokens, &mut budget)? {
+                (found, true)
+            } else {
+                (
+                    repeated
+                        .sparse(&rule.pattern, tokens, &mut budget)?
+                        .unwrap_or(&all),
+                    false,
+                )
             };
             'candidate: for &i in indices {
                 path.clear();
-                if !rule.pattern.extend(tokens, i, &mut path, &mut budget)? {
+                if !rule
+                    .pattern
+                    .extend_from(tokens, i, &mut path, &mut budget, first_proven)?
+                {
                     continue;
                 }
                 let Some((a, b)) = rule.pattern.span(&path, tokens) else {

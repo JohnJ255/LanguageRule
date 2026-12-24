@@ -91,12 +91,14 @@ class Lab(unittest.TestCase):
     def test_shape_samples_reserve_all_earlier_blocks(self):
         with patch.object(name_controls, "samples", side_effect=lambda l, r, n, **k: {
                 "capital": list(range(n)), "compound": list(range(n))}):
-            slices = [name_controls.draw("en", b"", i) for i in range(1, 12)]
+            slices = [name_controls.draw("en", b"", i) for i in range(1, 14)]
             for group in ("compound", "capital"):
                 self.assertTrue(all(len(d[group]) == 120 for d in slices))
-                self.assertEqual([n for d in slices for n in d[group]], list(range(1320)))
+                self.assertEqual([n for d in slices for n in d[group]], list(range(1560)))
             with self.assertRaises(ValueError):
-                name_controls.draw("en", b"", 12)
+                name_controls.draw("ru", b"", 12)
+            with self.assertRaises(ValueError):
+                name_controls.draw("en", b"", 14)
             with self.assertRaises(ValueError):
                 name_controls.draw("en", b"", 0)
         with patch.object(name_controls, "samples", side_effect=lambda *args, yo_count: {

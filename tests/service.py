@@ -53,6 +53,11 @@ def test(partial, independent=False):
                 time.sleep(.2)
         coverage = request(0, "/coverage")
         assert not coverage["parity"]
+        probe = subprocess.run(["docker", "exec", cid, "languagerule", "--healthcheck"],
+                               capture_output=True, timeout=30)
+        assert (probe.returncode == 0) == partial, (probe.returncode, probe.stderr)
+        if not partial:
+            assert b"not ready" in probe.stderr
         if partial:
             for language in languages:
                 code = language["code"]

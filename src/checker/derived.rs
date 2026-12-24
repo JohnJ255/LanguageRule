@@ -5,11 +5,13 @@ use crate::{Lexicon, Speller, Token};
 
 mod classes;
 mod constructions;
+mod frame;
 mod phrases;
 mod productivity;
 mod roles;
 pub(super) use classes::licensed;
 pub(super) use constructions::prefix_conflict;
+pub(super) use frame::following;
 
 pub(super) enum Decision {
     Accept,
@@ -221,7 +223,11 @@ pub(super) fn classify(
     // A plural in an attributive measure is an inflection error,
     // not necessarily an edit-distance neighbour of the singular.
     // Recheck the whole modifier in its *original* syntactic slot.
-    if cardinal && head && !singular && !next.is_some_and(|n| n.has("IN") || n.has("CC")) {
+    if (cardinal || roles::ordinal(stem))
+        && head
+        && !singular
+        && !next.is_some_and(|n| n.has("IN") || n.has("CC"))
+    {
         let mut result = None;
         for form in right.iter().filter(|r| r.pos == "NNS" && r.lemma != tail) {
             let candidate = format!("{base}-{}", form.lemma);
@@ -257,7 +263,7 @@ pub(super) fn classify(
         && !(stem == "early" && period(tail))
     {
         if (head || next.is_some_and(|n| n.has("VBN") || n.has("JJ")))
-            && past
+            && (past || adj || right.iter().any(|r| r.pos == "VBG"))
             && !left.iter().any(|r| r.pos.starts_with("JJ"))
         {
             return Correct(format!("{base} {tail}"));

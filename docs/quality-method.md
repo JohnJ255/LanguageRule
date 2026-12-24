@@ -154,6 +154,8 @@ python3 -B tests/name_controls.py --sample 8 --ledger --swaps --download --refer
 python3 -B tests/name_controls.py --sample 9 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 10 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 11 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 12 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 13 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
@@ -161,7 +163,9 @@ python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candid
 В `name_controls.py` форма — первое подходящее написание, с учётом
 регистра. Параметр `--sample` от 1 до 11 выбирает непересекающиеся блоки по
 120 форм в каждой группе; `--next` равнозначен `--sample 2`.
-Для русского начиная с блока 4 отдельно проверяются ещё по 120 фраз (группа `yo`).
+Блоки 12 и 13 продолжают отбор только на английском для проверки переноса
+правил дефисных конструкций; в каждом ещё 120 дефисных форм и 120 заглавных.
+Для русского в блоках 4–11 отдельно проверяются ещё по 120 фраз (группа `yo`).
 В них выбрано строчное кириллическое слово длиной от четырёх букв с явной
 «ё». Предложения, подходящие под отбор по дефису или заглавной букве,
 в эту группу не попадают. Считайте её отдельно от основных 480 фраз:

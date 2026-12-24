@@ -287,6 +287,21 @@ pub(super) fn licensed(
     if action(stem, right, previous, next) {
         return true;
     }
+    // A completed process and its nominal patient can act together as
+    // a modifier ("a recycled-paper envelope"). Insist on an inflected
+    // verb and an actual external head; this does not license joining
+    // a free participle to its object or arbitrarily pairing two nouns.
+    // A mass noun can also have an unchanged plural reading (a unit
+    // of measure). Reject only inflected plurals, not that homograph.
+    if head
+        && right.iter().any(|r| common(&r.pos) && r.lemma == tail)
+        && !tagged(right, "CD")
+        && !right.iter().any(|r| r.pos == "NNS" && r.lemma != tail)
+        && stem.ends_with("ed")
+        && left.iter().any(|r| r.pos == "VBN" && r.lemma != stem)
+    {
+        return true;
+    }
     if head && nominal && (noun || adj) && (classifier(stem, tail) || open_pair(stem, tail)) {
         return true;
     }

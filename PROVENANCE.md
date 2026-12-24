@@ -273,6 +273,10 @@ of aligned changes locally. Only aggregate results are published.
 This runner, the English phrase and scope logic, spelling ranking, name
 and notation checks and their synthetic tests are original LanguageRule
 code (LGPL-2.1-or-later); no new model or external word list is shipped.
+The additional English controls use the same pinned exports. The POS
+index, compound context checks, loopback health probe and synthetic
+soak driver are original project code under the same license. The soak
+driver only uses the project's own regression phrases.
 Scaling, shape and word-choice controls use the Tatoeba exports only for
 local evaluation. The optional `name_controls.py --swaps` creates
 single transpositions in memory only. Neither altered sentences nor

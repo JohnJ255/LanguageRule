@@ -1,4 +1,4 @@
-use languagerule::{Packs, YoPolicy};
+use languagerule::{Lexicon, Packs, YoPolicy};
 use std::{collections::HashSet, env, path::Path};
 
 #[test]
@@ -21,6 +21,52 @@ fn directory_alone_adds_inflection_and_xml_without_english_fallback() {
     assert!(Packs::load(path, path, Some("xx,zz"), false).is_err());
     let dict = Packs::load(path, path, None, true).unwrap();
     assert!(dict.by_code("xx").unwrap().checker.is_none());
+}
+
+#[test]
+fn returned_forms_round_trip_in_their_actual_case() {
+    let lex = Lexicon::from_tsv(
+        "iLumo\tiLumo\tN:SG\niLumoi\tiLumo\tN:PL\niLumoa\tiLumo\tN:A\n\
+         ilumoa\tother\tV:SG\niLumoe\tiLumo\tN:E\nilumoe\tiLumo\tN:E\n\
+         ilumoi\tilumo\tN:PL\niLumos\tiLumo\tN:ALT\niLumos\tilumo\tN:ALT\n",
+    )
+    .unwrap();
+    let result = lex.forms("iLumo");
+    assert_eq!(result.status, "confirmed");
+    assert_eq!(lex.forms("iLumos").status, "ambiguous");
+    // One lowercase spelling has a distinct, case-sensitive lemma, one
+    // belongs to a different family, and one is a verified equivalent.
+    assert_eq!(
+        result.forms.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["iLumoa", "iLumoi", "ilumoe"]
+    );
+    for word in result.forms {
+        let readings = lex.analyze(&word);
+        assert!(!readings.is_empty());
+        assert!(readings
+            .iter()
+            .all(|r| r.lemma == "iLumo" && r.pos.starts_with("N:")));
+    }
+}
+
+#[test]
+fn forms_limit_counts_only_distinct_alternatives() {
+    let mut tsv = String::from("lumo\tlumo\tN:SG\n");
+    for i in 0..256 {
+        let a = char::from(b'a' + (i / 26) as u8);
+        let b = char::from(b'a' + (i % 26) as u8);
+        tsv.push_str(&format!("lumo{a}{b}\tlumo\tN:PL\n"));
+    }
+    tsv.push_str("lumoaa\tlumo\tN:ALT\n");
+    let result = Lexicon::from_tsv(&tsv).unwrap().forms("Lumo");
+    assert_eq!(result.status, "confirmed");
+    assert_eq!(result.forms.len(), 256);
+    assert!(!result.forms.contains("lumo"));
+
+    tsv.push_str("lumozz\tlumo\tN:PL\n");
+    let result = Lexicon::from_tsv(&tsv).unwrap().forms("lumo");
+    assert_eq!(result.status, "ambiguous");
+    assert!(result.forms.is_empty() && result.lemma.is_none());
 }
 
 #[test]

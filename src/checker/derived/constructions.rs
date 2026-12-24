@@ -100,7 +100,7 @@ fn ablaut(first: &str, second: &str) -> bool {
 // Names of processes can either take an object or be coordinated
 // (buying-selling, supply-demand). Do not infer a technical relation
 // from two concrete nouns just because a third noun follows.
-fn abstract_head(tail: &str) -> bool {
+pub(super) fn abstract_head(tail: &str) -> bool {
     [
         "tion", "sion", "ment", "ence", "ance", "ency", "ancy", "ship", "ity", "ism", "ics", "ium",
     ]
@@ -180,10 +180,16 @@ pub(super) fn licensed(
     // A bare NN reading can be an abbreviation (e.g. "acct" for
     // "account") and can mask a typo in another word. Read the plural
     // from the analyzer or synthesizer, never infer it from a suffix.
-    if counted || adj && matches!(stem, "single" | "double" | "triple" | "twin") {
+    // A rank and a quantity both select an uninflected countable
+    // component before a separate head. A rank does not, however,
+    // quantify a comparator ("fourth-faster") or a fractional amount.
+    if counted
+        || adj && (ordinal(stem) && head || matches!(stem, "single" | "double" | "triple" | "twin"))
+    {
         if head
             && !tagged(right, "CD")
             && !tagged(right, "NNS")
+            && !(ordinal(stem) && (tagged(right, "JJR") || tagged(right, "RBR")))
             && right
                 .iter()
                 .any(|r| matches!(r.pos.as_str(), "NN" | "NN:UN"))
@@ -214,7 +220,7 @@ pub(super) fn licensed(
     }
     if matches!(stem, "mid" | "late" | "early")
         && adjective
-        && (ordinal(tail) || tail.ends_with("teenth") || tail.ends_with("tieth"))
+        && ordinal(tail)
         && next.is_some_and(|n| {
             matches!(
                 n.lower.as_str(),
