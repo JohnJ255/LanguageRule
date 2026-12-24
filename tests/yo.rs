@@ -47,6 +47,9 @@ fn explicit_dots_need_independent_evidence_in_every_policy() {
             "подъёмно‑транспортные",
             "Учётно‐отчётный",
             "учётно-отчётных",
+            "чьё-либо",
+            "Чьё‑нибудь",
+            "ЧЬЁ-ЛИБО",
             // A permitted dotted stem does not force other readings to change.
             "Ерему",
             "Сему",
@@ -89,6 +92,9 @@ fn explicit_dots_need_independent_evidence_in_every_policy() {
             "взлётно-кассовый",
             "учётно-отчетнх",
             "взлЁтно-посадочной",
+            "чьё-нибуть",
+            "чьё-либё",
+            "чёё-либо",
         ] {
             let hits = check(word);
             assert_eq!(hits.len(), 1, "{policy:?} {word}: {hits:?}");

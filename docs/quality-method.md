@@ -149,12 +149,14 @@ python3 -B tests/name_controls.py --sample 4 --ledger --download --reference-por
 python3 -B tests/name_controls.py --sample 5 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 6 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 7 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 8 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 9 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
 
 В `name_controls.py` форма — первое подходящее написание, с учётом
-регистра. Параметр `--sample` от 1 до 7 выбирает непересекающиеся блоки по
+регистра. Параметр `--sample` от 1 до 9 выбирает непересекающиеся блоки по
 120 форм в каждой группе; `--next` равнозначен `--sample 2`.
 Для русского начиная с блока 4 отдельно проверяются ещё по 120 фраз (группа `yo`).
 В них выбрано строчное кириллическое слово длиной от четырёх букв с явной

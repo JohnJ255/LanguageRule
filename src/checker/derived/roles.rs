@@ -22,7 +22,12 @@ pub(super) fn repair(
     }
     let stem = base.to_ascii_lowercase();
     let anchor = lex.analyze(if left_known { &stem } else { tail });
+    // A swap can produce two valid components. A spelling attested as a
+    // whole outranks a productive interpretation (e.g. two gerunds).
+    // Keep searching after a tie, but never pick between equal witnesses.
     let mut result = None;
+    let mut attested = false;
+    let mut tied = false;
     for i in 1..bad.len() {
         let mut bytes = bad.to_ascii_lowercase().into_bytes();
         if bytes[i] == bytes[i - 1] {
@@ -34,7 +39,7 @@ pub(super) fn repair(
             bytes.swap(i, i - 1);
         }
         let candidate = String::from_utf8(bytes).ok()?;
-        if !speller.accepts(&candidate) {
+        if !speller.accepts(&candidate) || speller.forbidden(&candidate) {
             continue;
         }
         let readings = lex.analyze(&candidate);
@@ -43,7 +48,7 @@ pub(super) fn repair(
         } else {
             (&candidate[..], tail, &readings, &anchor)
         };
-        if first == last || !super::licensed(lex, first, last, left, right, previous, next) {
+        if first == last {
             continue;
         }
         let fixed = if left_known {
@@ -53,11 +58,29 @@ pub(super) fn repair(
         } else {
             format!("{candidate}-{tail}")
         };
-        if !speller.forbidden(&fixed) && result.replace(fixed).is_some() {
-            return None;
+        if speller.forbidden(&fixed) {
+            continue;
+        }
+        let whole = speller.accepts(&fixed);
+        // A cardinal licenses many unrelated count nouns. An initial
+        // swap changes the stem onset, and can preempt a much stronger
+        // internal omission. Leave these to the normal ranked spelling
+        // search unless the whole compound is itself attested.
+        if !whole && left_known && i == 1 && left.iter().any(|r| r.pos == "CD") {
+            continue;
+        }
+        if !whole && (attested || !super::licensed(lex, first, last, left, right, previous, next)) {
+            continue;
+        }
+        if result.is_none() || whole && !attested {
+            result = Some(fixed);
+            attested = whole;
+            tied = false;
+        } else {
+            tied = true;
         }
     }
-    result
+    result.filter(|_| !tied)
 }
 
 fn nominal(r: &Reading) -> bool {

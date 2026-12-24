@@ -3,7 +3,7 @@
 //! never changes the token's analysis for the grammar pass.
 use super::entities::near;
 use super::orthography::{name_case, noun_in};
-use crate::Token;
+use crate::{Language, Lexicon, Token};
 
 fn joined(text: &str, a: &Token, b: &Token) -> bool {
     !a.last && !b.first && text.get(a.end..b.start) == Some(" ")
@@ -158,9 +158,10 @@ pub(super) fn local_place(
     text: &str,
     tokens: &[Token],
     i: usize,
-    ru: bool,
+    lex: &Lexicon,
     choices: &[String],
 ) -> bool {
+    let ru = lex.lang == Language::Russian;
     let t = &tokens[i];
     if !t.raw.starts_with(char::is_uppercase)
         || !t.original_readings().is_empty()
@@ -211,6 +212,10 @@ pub(super) fn local_place(
                     "заповедник",
                     "водохранилище",
                     "полустанок",
+                    "окраина",
+                    "столица",
+                    "пригород",
+                    "окрестность",
                 ],
             ) || p.raw == "от"
                 && earlier.is_some_and(|q| {
@@ -289,7 +294,13 @@ pub(super) fn local_place(
         if ru {
             matches!(p.lower.as_str(), "в" | "на")
                 && (earlier.is_some_and(|q| {
-                    matches!(
+                    q.readings.iter().any(|r| {
+                        r.pos.starts_with("VB:")
+                            && matches!(
+                                r.lemma.as_str(),
+                                "бывать" | "побывать" | "проживать" | "гостить" | "жить"
+                            )
+                    }) || matches!(
                         q.lower.as_str(),
                         "расположен"
                             | "расположена"
@@ -300,12 +311,9 @@ pub(super) fn local_place(
                             | "родился"
                             | "родилась"
                             | "родились"
-                            | "живёт"
-                            | "живет"
-                            | "живут"
-                            | "жил"
-                            | "жила"
-                            | "жили"
+                            | "был"
+                            | "была"
+                            | "были"
                     )
                 }) || tokens.get(i + 1).is_some_and(|v| {
                     joined(t, v)
@@ -322,29 +330,164 @@ pub(super) fn local_place(
                                 | "родился"
                                 | "родилась"
                                 | "родились"
+                                | "произошло"
+                                | "произошёл"
+                                | "произошла"
+                                | "произошли"
+                                | "случилось"
                         )
                 }))
         } else {
-            p.raw == "in"
+            matches!(p.raw, "in" | "near")
                 && earlier.is_some_and(|q| {
-                    matches!(
-                        q.lower.as_str(),
-                        "born"
-                            | "located"
-                            | "based"
-                            | "settled"
-                            | "lives"
-                            | "lived"
-                            | "resides"
-                            | "resided"
-                    )
+                    q.readings.iter().any(|r| {
+                        r.pos.starts_with("VB")
+                            && matches!(r.lemma.as_str(), "settle" | "live" | "reside")
+                    }) || matches!(q.lower.as_str(), "born" | "located" | "based")
                 })
         }
     });
-    if !left && !right && !located && !definition(text, &tokens[i..], ru) {
+    // Accept a destination after a qualified route, but never across
+    // punctuation or a newline. Bare "to X" and "в X" are insufficient.
+    let endpoint = i >= 4
+        && tokens[i - 4..=i].windows(2).all(|w| joined(&w[0], &w[1]))
+        && route(&tokens[i - 4], &tokens[i - 3], ru)
+        && name_case(tokens[i - 2].raw, ru)
+        && matches!(
+            (ru, tokens[i - 3].raw, tokens[i - 1].raw),
+            (true, "из", "в" | "до") | (false, "from", "to")
+        );
+    let list = ru
+        && i >= 3
+        && tokens[i - 3..=i].windows(2).all(|w| joined(&w[0], &w[1]))
+        && matches!(tokens[i - 3].lower.as_str(), "в" | "из")
+        && name_case(tokens[i - 2].raw, true)
+        && tokens[i - 1].raw == "и"
+        && tokens[i - 2].raw.ends_with('е')
+        && t.raw.ends_with('е');
+    let region =
+        !ru && before.is_some_and(|p| {
+            matches!(p.lower.as_str(), "visited" | "visit" | "visits") || locative_preposition(p)
+        }) && matches!(&tokens[i+1..],[comma,country,..] if comma.raw=="," && comma.start==t.end
+            && joined(comma,country) && country.has("NNP") && name_case(country.raw,false));
+    if !left
+        && !right
+        && !located
+        && !endpoint
+        && !list
+        && !region
+        && !definition(text, &tokens[i..], ru)
+    {
         return false;
     }
     let lower: Vec<_> = t.lower.chars().collect();
+    // A typo in an explicitly dotted name may be two edits away from
+    // an undotted dictionary form. Compare the undotted spelling too;
+    // it may block immunity but never grants it.
+    if ru && t.lower.contains('ё') {
+        let plain = t.lower.replace('ё', "е").chars().collect::<Vec<_>>();
+        if choices.iter().any(|s| !s.contains(' ') && near(&plain, s)) {
+            return false;
+        }
+    }
+    // An unknown park name may attract several common nouns, each
+    // obtained by inserting a different letter. No such exception for a
+    // proper place candidate, a unique omission, or a transposition.
+    if park
+        && right
+        && choices.len() >= 2
+        && t.raw.is_ascii()
+        && choices.iter().all(|s| {
+            if !s.is_ascii() || !near(&lower, s) || s.len() != t.raw.len() + 1 {
+                return false;
+            }
+            let readings = lex.analyze(s);
+            !readings.is_empty()
+                && readings
+                    .iter()
+                    .all(|r| matches!(r.pos.as_str(), "NN" | "NN:U" | "NN:UN"))
+        })
+    {
+        return true;
+    }
+    let governed = (ru && (located || list || endpoint || left))
+        .then(|| {
+            before.map(|p| {
+                if list {
+                    tokens[i - 3].lower.as_str()
+                } else {
+                    p.lower.as_str()
+                }
+            })
+        })
+        .flatten();
+    // An omitted, transposed or extra letter in an oblique name can
+    // place the nominative candidate two edits away. Project candidates
+    // onto the governed case before asking whether an edit is plausible.
+    // This guard can veto a spelling exception but never supplies a fix.
+    if let Some(prep) = governed {
+        for candidate in choices.iter().filter(|s| name_case(s, true)) {
+            let projected = if let Some(stem) = candidate.strip_suffix('а') {
+                match prep {
+                    "в" | "на" if endpoint => format!("{stem}у"),
+                    "в" | "на" => format!("{stem}е"),
+                    "из" | "до" if stem.ends_with(['г', 'к', 'х', 'ж', 'ш', 'ч', 'щ']) =>
+                    {
+                        format!("{stem}и")
+                    }
+                    "из" | "до" => format!("{stem}ы"),
+                    _ => continue,
+                }
+            } else if matches!(prep, "в" | "на")
+                && !endpoint
+                && !candidate.ends_with([
+                    'а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я', 'ь', 'ъ', 'й',
+                ])
+            {
+                format!("{candidate}е")
+            } else {
+                continue;
+            };
+            if projected != t.raw && near(&lower, &projected) {
+                return false;
+            }
+        }
+    }
+    if governed.is_some_and(|position| {
+        // The location form of a borrowed place may be missing from the
+        // graph even though the exact nominative is a spelling candidate.
+        // Check that the ending is licensed by the local preposition.
+        let base = |stem: &str, suffix: &str| {
+            choices
+                .iter()
+                .any(|s| s.strip_suffix(suffix) == Some(stem) && name_case(s, true))
+        };
+        match position {
+            "в" | "на" => {
+                t.raw.strip_suffix('е').is_some_and(|stem| {
+                    base(stem, "а")
+                        || base(stem, "")
+                            && !stem.ends_with(['а', 'е', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я', 'ё'])
+                }) || endpoint && t.raw.strip_suffix('у').is_some_and(|stem| base(stem, "а"))
+            }
+            "из" | "до" => t
+                .raw
+                .strip_suffix(['ы', 'и'])
+                .is_some_and(|stem| base(stem, "а")),
+            _ => false,
+        }
+    }) && !lower.windows(2).any(|w| w[0] == w[1])
+        && choices.iter().all(|s| {
+            let other = s.to_lowercase();
+            !near(&lower, s)
+                || s.contains(' ')
+                || other.len() <= t.lower.len()
+                    && (other.len() != t.lower.len()
+                        || other.chars().zip(&lower).filter(|(a, b)| a != *b).count() == 1)
+        })
+    {
+        return true;
+    }
     choices.iter().all(|s| {
         // Arbitrary dictionary splits of one long name are common.
         // One real letter edit, including a swap, still needs review.
@@ -360,4 +503,8 @@ pub(super) fn local_place(
                         && t.raw.strip_prefix(a) == Some(b)
                 })
     })
+}
+
+fn locative_preposition(t: &Token) -> bool {
+    matches!(t.raw, "in" | "to" | "near" | "from" | "outside") && (t.has("IN") || t.has("TO"))
 }

@@ -7,12 +7,15 @@ use std::{collections::HashMap, sync::LazyLock};
 mod clauses;
 mod control;
 mod evidence;
+mod frames;
 mod groups;
 mod nominals;
 mod partitives;
 mod relations;
+mod sentence;
 mod subjects;
 
+pub(crate) use frames::distinct_roles;
 pub(crate) use relations::{letter_label, unrelated_predicate};
 
 // A preposition or coordination licenses a negated attribute only when
@@ -123,6 +126,9 @@ fn native_tokens<'a>(
             // Quoted identifier ranges in technical prose. Keep prose,
             // mismatched quotes and unquoted doubled periods visible.
             r"|'[A-Za-z_][A-Za-z_0-9]*\.\.[A-Za-z_][A-Za-z_0-9]*'",
+            // A country-code suffix can follow an existing domain.
+            // Bare word.word is not evidence for a URL.
+            r"|(?i:(?:www\.(?:[a-z0-9-]{1,63}\.){1,4}|(?:[a-z0-9-]{1,63}\.){1,4}(?:com|edu|gov|net|org)\.)[a-z]{2})\b",
             r"|`[A-Za-z_][A-Za-z_0-9]*\.\.[A-Za-z_][A-Za-z_0-9]*`",
             r"|(?i:(?:[a-z0-9][a-z0-9-]{0,62}\.){1,6}(?:com|org|net|edu|info|gov|io|it|ru|de|fr|uk|test|example))\b",
             r"|\p{L}+(?:[-‐‑'’]\p{L}+)*|[0-9]{4}-[0-9]{2}-[0-9]{2}\b|[0-9]+(?:st|nd|rd|th)\b|\p{N}+|[^\s]"
@@ -388,13 +394,15 @@ fn native_tokens<'a>(
                     || (p.raw.chars().count() == 1
                         && p.raw.starts_with(char::is_uppercase)
                         && n.raw.starts_with(char::is_uppercase)
-                        && p.raw != "I")
+                        && p.raw != "I"
+                        && (lex.lang != Language::English || !sentence::new_subject(n)))
                     || match lex.lang {
                         Language::English => {
                             matches!(
                                 p.lower.as_str(),
                                 "mr" | "mrs" | "ms" | "dr" | "prof" | "st" | "rev" | "sr" | "jr"
-                            ) || groups::abbreviation(&result[..i], n)
+                            ) || sentence::internal_dot(&result, i)
+                                || groups::abbreviation(&result[..i], n)
                                 || groups::rate_dot(&result, i)
                                 || evidence::identifier_dot(&result, i)
                                 || file_suffix(p, n)
@@ -417,7 +425,10 @@ fn native_tokens<'a>(
                         Language::Text => false,
                     }
             });
-        let terminal = matches!(t.raw, "." | "!" | "?" | "…") && !abbreviation
+        let terminal = matches!(t.raw, "." | "!" | "?" | "…")
+            && !abbreviation
+            && !(t.raw == "." && lex.lang == Language::English && sentence::dot_label(&result, i))
+            && !(t.raw == "!" && lex.lang == Language::English && sentence::brand_mark(&result, i))
             || matches!(t.raw, "»" | "”" | "\"" | ")" | "]")
                 && p.is_some_and(|p| matches!(p.raw, "." | "!" | "?" | "…"));
         let attribution = terminal
@@ -673,7 +684,13 @@ fn native_tokens<'a>(
                 {
                     t.prefer(|tag| tag.starts_with("NN"));
                 } else if matches!(t.lower.as_str(), "are" | "am" | "is" | "was" | "were")
-                    && p.is_some_and(|p| p.has("NN") || p.has("PRP") || p.has("WP"))
+                    && p.is_some_and(|p| {
+                        p.has("NN") || p.has("PRP") || p.has("WP")
+                        // In an existential construction "are" is not
+                        // an area unit. Otherwise it can start a chunk
+                        // with "no" as its nominal head.
+                        || p.has("EX") && n.is_some_and(|det| det.lower=="no")
+                    })
                     && !matches!(prev, "one" | "square" | "per")
                 {
                     t.prefer(|tag| matches!(tag, "VBP" | "VBZ" | "VBD"));
@@ -907,6 +924,7 @@ fn native_tokens<'a>(
         nominals::disambiguate(&mut result);
         evidence::disambiguate(&mut result);
         relations::disambiguate(&mut result);
+        frames::disambiguate(&mut result);
     }
     if with_chunks {
         chunks(&mut result, lex.lang);

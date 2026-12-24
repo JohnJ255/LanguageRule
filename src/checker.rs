@@ -664,6 +664,56 @@ impl Checker {
                         && !personal.contains(&n.lower)
                         && !personal.contains(n.raw)
                 }) {
+                    // A misplaced hyphen joins the indefinite particle
+                    // to the next word. Require independent lexical
+                    // evidence for both parts of the corrected phrase.
+                    if let Some(rest) = n.raw.strip_prefix("нибудь") {
+                        if let Some((_, sep)) = rest
+                            .match_indices(['-', '‐', '‑'])
+                            .next()
+                            .filter(|(k, _)| *k == 0)
+                        {
+                            let tail = &rest[sep.len()..];
+                            let joined = format!("{}-нибудь", t.raw);
+                            if tail.chars().all(char::is_lowercase)
+                                && !t.ignore_spelling
+                                && !n.ignore_spelling
+                                && self.speller.accepts(&joined)
+                                && self.speller.accepts(tail)
+                                && !self.speller.forbidden(&joined)
+                                && !self.speller.forbidden(tail)
+                                && !self.lexicon.analyze(&joined).is_empty()
+                            {
+                                emit(t.start..n.end,"LR_RU_PARTICLE_BOUNDARY","TYPOS",
+                                    "Частица «нибудь» присоединяется к предыдущему слову через дефис.",
+                                    vec![format!("{}{sep}нибудь {tail}",t.raw)]);
+                            }
+                        }
+                    }
+                    // Missing separator in an inflected geographical
+                    // name. Require the dictionary spelling of the
+                    // complete compound, not just two capital letters.
+                    if t.raw.starts_with(char::is_uppercase)
+                        && n.raw.starts_with(char::is_uppercase)
+                        && t.readings.iter().any(|r| r.pos == "ADJ:Posit")
+                        && !t.ignore_spelling
+                        && !n.ignore_spelling
+                    {
+                        let joined = format!("{}-{}", t.raw, n.raw);
+                        if let Some(value) =
+                            crate::compounds::proper_compound(&self.lexicon, &self.speller, &joined)
+                        {
+                            if value == joined && !self.speller.forbidden(&joined) {
+                                emit(
+                                    t.start..n.end,
+                                    "RU_COMPOUNDS",
+                                    "MISC",
+                                    "Эти слова должны быть написаны через дефис.",
+                                    vec![value],
+                                );
+                            }
+                        }
+                    }
                     let half = t.lower == "пол"
                         && crate::compounds::half(&self.lexicon, &n.lower)
                         && n.readings.iter().any(|r| {
@@ -835,6 +885,11 @@ impl Checker {
                     (words, false)
                 })
                 .clone();
+            if ru && w.contains('-') && !t.last {
+                if let Some(head) = next.filter(|n| &text[t.end..n.start] == " ") {
+                    crate::compounds::rank_particle(&self.lexicon, &w, head, &mut replacements);
+                }
+            }
             if needs_head {
                 replacements.retain(|word| {
                     !t.last
@@ -854,10 +909,16 @@ impl Checker {
             // Only alternatives are cached; the same token may be a name
             // here but a misspelling outside this particular group.
             if entities.protects(i, t, &self.lexicon, &replacements)
-                || (self.name_parts.protects(text, tokens, i, ru, &replacements)
-                    && !self.speller.forbidden(&w))
+                || (self.name_parts.protects(
+                    text,
+                    tokens,
+                    i,
+                    &self.lexicon,
+                    &self.speller,
+                    &replacements,
+                ) && !self.speller.forbidden(&w))
                 || orthography::name(text, tokens, i, &self.lexicon, &replacements)
-                || (geography::local_place(text, tokens, i, ru, &replacements)
+                || (geography::local_place(text, tokens, i, &self.lexicon, &replacements)
                     && !self.speller.forbidden(&w))
                 || (!ru
                     && replacements.is_empty()

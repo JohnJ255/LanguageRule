@@ -493,6 +493,11 @@ pub(super) fn modifier(lex: &Lexicon, speller: &Speller, word: &str, head: &Toke
     // not any combination of attested words ("three-days" stays visible).
     let tail = lex.analyze(participle);
     let left = noun.to_ascii_lowercase();
+    // A later, broader noun + participle fallback must not re-admit
+    // a rejected prefix through its homonymous noun reading.
+    if super::derived::prefix_conflict(lex, &left, &tail) {
+        return false;
+    }
     if super::derived::licensed(lex, &left, participle, &base, &tail, None, Some(head)) {
         return true;
     }

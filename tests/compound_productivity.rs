@@ -63,6 +63,69 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "They steam-cleaned the carpet.",
         "I packed two travel-sized bottles.",
         "The tea was piping-hot.",
+        "Our blue-collar staff joined.",
+        "A pale-pink scarf was missing.",
+        "Please bring a red-carpet outfit.",
+        "She wrote a three-act tragedy.",
+        "This is a five-vehicle convoy.",
+        "We measured two-factor security.",
+        "The five-figure offer stood.",
+        "A single-arm lever worked.",
+        "A one-leg drill started.",
+        "We passed a twin-tower complex.",
+        "We expect a double-digit increase.",
+        "They built a six-lane bridge.",
+        "They gave up a two-nil lead.",
+        "They avoided a single-vehicle crash.",
+        "Several fourth-graders visited.",
+        "A sixth-grader arrived.",
+        "The mid-eighteenth century ended.",
+        "The late-nineteenth century followed.",
+        "We booked the table for seven-thirty.",
+        "They recorded year-ago figures.",
+        "A century-old instrument rang.",
+        "They started a half-day workshop.",
+        "The half-siblings arrived.",
+        "She wore new flip-flops.",
+        "The child got a stern telling-off.",
+        "Our sub-branch closed.",
+        "A sub-group formed.",
+        "The sub-leased property sold.",
+        "They tracked a sub-launched missile.",
+        "We found a sub-divided room.",
+        "Her self-concept changed.",
+        "They ordered a microwave-safe tray.",
+        "The new tray is dishwasher-safe.",
+        "His shirt is paper-thin.",
+        "This is a real-life example.",
+        "It was a once-popular game.",
+        "A once-great stadium closed.",
+        "She is the youngest-ever captain.",
+        "The lake is ice-capped.",
+        "They were ill-prepared.",
+        "The driver looks dim-witted.",
+        "The panel looks off-center.",
+        "The plan seems off-balance.",
+        "The display was flat-out amazing.",
+        "The dining-room window opened.",
+        "We set up a night-vision camera.",
+        "A waste-management company closed.",
+        "The habitable-zone boundary moved.",
+        "An energy-efficiency report appeared.",
+        "The soft-drink supplier moved.",
+        "The global-warming estimate changed.",
+        "The medieval-themed PC game sold.",
+        "A once-famous author appeared.",
+        "The writer sketched a dragon-king.",
+        "We tested the same-day option.",
+        "We launched a full-day program.",
+        "She saw the once-empty field.",
+        "This map appears one-dimensionally.",
+        "They used a two-step procedure.",
+        "The same-month reports arrived.",
+        "The solver worked four-dimensionally.",
+        "He thought of the noble-natured.",
+        "The researchers tested a water-efficiency measure.",
     ] {
         let found = check(text);
         assert!(found.is_empty(), "{text}: {found:?}");
@@ -71,6 +134,33 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
     let standalone = check("A few ins remain.");
     assert_eq!(standalone.len(), 1);
     assert_eq!((standalone[0].offset, standalone[0].length), (6, 3));
+
+    for (text, expected) in [
+        ("A once-popular book vanished.", None),
+        ("A one-arm lift is hard.", None),
+        ("An once-familiar face appeared.", Some("A")),
+        ("An one-arm lift is hard.", Some("A")),
+        ("A onerous task awaits.", Some("An")),
+    ] {
+        let articles = checker
+            .check(text, &HashSet::new(), &HashSet::new())
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.rule.id == "EN_A_VS_AN")
+            .collect::<Vec<_>>();
+        assert_eq!(
+            articles.len(),
+            usize::from(expected.is_some()),
+            "{text}: {articles:?}"
+        );
+        if let Some(value) = expected {
+            assert_eq!(
+                (articles[0].offset, articles[0].length),
+                (0, text.find(' ').unwrap())
+            );
+            assert_eq!(articles[0].replacements[0].value, value);
+        }
+    }
 
     for text in [
         "They performed thirty prress-ups.",
@@ -103,6 +193,50 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "The north-floors extension collapsed.",
         "They counted six-singers here.",
         "She chose a narrow-neck. Bottle sizes varied.",
+        "The five-vehicles convoy stopped.",
+        "The three-acts tragedy ended.",
+        "A double-digits increase hurt.",
+        "A single-arms lever broke.",
+        "They used a two-factors key.",
+        "She offered a six-lanes bridge.",
+        "Set the table for seven-thirty guests.",
+        "A six-users rule changed.",
+        "They ordered a five-feet cable.",
+        "We saw a once-people square.",
+        "She drives a once-boats truck.",
+        "They reported a years-ago rate.",
+        "The banner was pale-pinks.",
+        "They counted two-thirty words.",
+        "The shirt was papers-thin.",
+        "The driver is ill-prepares.",
+        "The youngest-evers team won.",
+        "The sub-walked dog ran.",
+        "The sub-danced show ended.",
+        "A sub-flown kite fell.",
+        "Her self-chair broke.",
+        "The flip-flpos arrived.",
+        "A half-days visit ended.",
+        "They flew past a third-gradres crowd.",
+        "They chose a red-carpets backdrop.",
+        "A cleverly-named pet appeared.",
+        "A beautifully-decorated room opened.",
+        "The papers-thin layer broke.",
+        "He bought a thirty-palyer set.",
+        "We have a two-factor. Security improved.",
+        "They need a two-factor.",
+        "We found a two-factos lock.",
+        "He thought of the noble-naturred.",
+        "They found a third-gradees shirt.",
+        "The out-swims device jumped.",
+        "He spoke three-emotionally.",
+        "She found a pale-pinks scarf.",
+        "They found a new lever-armm.",
+        "The single-vehiclee crash hurt.",
+        "A blue-chairs offer arrived.",
+        "The five-feet board was sold.",
+        "It was a three-acct drama.",
+        "They ordered a two-dept sample.",
+        "The six-exp list closed.",
     ] {
         let word = text
             .split_whitespace()
@@ -127,6 +261,24 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         ("stress-inducign", "stress-inducing", " job"),
         ("moss-coverd", "moss-covered", " wall"),
         ("sand-coverd", "sand-covered", " bench"),
+        ("mind-bolwing", "mind-blowing", ""),
+        ("mind‑bolwing", "mind‑blowing", " display"),
+        ("flip-flpos", "flip-flops", ""),
+        ("third-gradres", "third-graders", ""),
+        ("single-vehcile", "single-vehicle", " crash"),
+        ("two-facotr", "two-factor", " system"),
+        ("two-afctor", "two-factor", " test"),
+        ("three-meber", "three-member", " team"),
+        ("seven‑meber", "seven‑member", " panel"),
+        ("ice-cappde", "ice-capped", " roof"),
+        ("pale-pnik", "pale-pink", " dress"),
+        ("once-graet", "once-great", " ship"),
+        ("dishwasher-sfae", "dishwasher-safe", " tray"),
+        ("seventh-grdaer", "seventh-grader", ""),
+        ("youngset-ever", "youngest-ever", " judge"),
+        ("three-actt", "three-act", " drama"),
+        ("paper-thni", "paper-thin", " layer"),
+        ("yera-ago", "year-ago", " estimate"),
     ] {
         let prefix = "🙂 We saw the ";
         let text = format!("{prefix}{mistake}{context}.");

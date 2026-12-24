@@ -3,7 +3,9 @@
 use crate::{Lexicon, Reading, Speller, Token};
 use std::collections::BTreeSet;
 
+mod pairs;
 pub(crate) mod productive;
+pub(crate) use pairs::rank_particle;
 
 // In two-part names with a fixed first element only the noun declines.
 // Require the *whole* dual-capital nominative in the spelling dictionary:
@@ -262,44 +264,31 @@ pub(crate) fn listed_inflection(lex: &Lexicon, speller: &Speller, word: &str) ->
     let Some((prefix, head)) = word.split_once('-') else {
         return false;
     };
-    let fixed = matches!(
-        prefix,
-        "веб"
-            | "колл"
-            | "дресс"
-            | "рок"
-            | "альфа"
-            | "бета"
-            | "гамма"
-            | "стриптиз"
-            | "хот"
-            | "бизнес"
-            | "пресс"
-            | "фитнес"
-            | "арт"
-            | "поп"
-            | "интернет"
-    );
-    if (!fixed && !prefix.ends_with('о')) || head.contains('-') || !speller.accepts(head) {
+    let fixed = pairs::modifier(prefix)
+        || matches!(
+            prefix,
+            "колл"
+                | "дресс"
+                | "альфа"
+                | "бета"
+                | "гамма"
+                | "стриптиз"
+                | "хот"
+                | "бизнес"
+                | "пресс"
+                | "фитнес"
+                | "арт"
+                | "стрип"
+                | "тайм"
+                | "брейк"
+                | "прокси"
+                | "секс"
+        );
+    if head.contains('-') || !fixed && !prefix.ends_with('о') || !speller.accepts(head) {
         return false;
     }
     lex.analyze(head).iter().any(|r| {
-        if matches!(prefix, "рок" | "поп")
-            && r.pos.starts_with("NN:Anim:")
-            && matches!(
-                r.lemma.as_str(),
-                "музыкант"
-                    | "музыкантша"
-                    | "гитарист"
-                    | "барабанщик"
-                    | "певец"
-                    | "певица"
-                    | "исполнитель"
-                    | "исполнительница"
-                    | "вокалист"
-                    | "вокалистка"
-            )
-        {
+        if common(&r.pos) && pairs::fixed_modifier(prefix, &r.lemma) {
             return true;
         }
         (if fixed {
@@ -380,10 +369,21 @@ pub(crate) fn accepts(lex: &Lexicon, word: &str) -> bool {
                 )
         });
     }
+    // A music genre used as a fixed modifier also has a noun
+    // homograph. Coinciding nominatives alone cannot license a new
+    // genre compound; listed_inflection checks the lexical evidence.
+    if pairs::genre(prefix) && right.iter().any(|r| r.pos.starts_with("NN:Inanim:")) {
+        return right
+            .iter()
+            .any(|r| common(&r.pos) && pairs::fixed_modifier(prefix, &r.lemma));
+    }
     let left = lex.analyze(prefix);
-    right
-        .iter()
-        .any(|r| agrees(&left, &r.pos) || left.iter().any(|a| approximate(a, r)))
+    right.iter().any(|r| {
+        agrees(&left, &r.pos)
+            || left
+                .iter()
+                .any(|a| approximate(a, r) || pairs::parallel(a, r))
+    })
 }
 
 pub(crate) fn corrections(lex: &Lexicon, speller: &Speller, word: &str) -> Vec<String> {
@@ -391,22 +391,33 @@ pub(crate) fn corrections(lex: &Lexicon, speller: &Speller, word: &str) -> Vec<S
         return vec![];
     };
     let lower = prefix.to_lowercase();
-    if tail == "же" && !lex.analyze(&lower).is_empty() {
+    if tail == "же" && !lex.analyze(&lower).is_empty()
+        || lower == "как" && matches!(tail, "раз" | "будто" | "бы")
+        || matches!(lower.as_str(), "всё" | "все") && matches!(tail, "равно" | "ещё" | "еще")
+    {
         return vec![format!("{prefix} {tail}")];
     }
     // Keep spelling rank before lexicographic order. A misspelled noun
     // may need inflection as well as an edit to its stem.
     let mut candidates = BTreeSet::new();
     let left = lex.analyze(&lower);
-    let nominal = left.iter().any(|r| common(&r.pos)) && !matches!(lower.as_str(), "пол" | "полу");
+    let nominal = left.iter().any(|r| common(&r.pos))
+        && !matches!(lower.as_str(), "пол" | "полу")
+        && !pairs::modifier(&lower);
     let mut seen = BTreeSet::new();
     let corrections = speller.replacements(tail);
     for (rank, corrected) in std::iter::once(tail)
         .chain(corrections.iter().map(String::as_str))
         .enumerate()
     {
-        if rank > 0 && accepts(lex, &format!("{lower}-{}", corrected.to_lowercase())) {
-            candidates.insert((rank, 0, format!("{prefix}-{corrected}")));
+        if rank > 0 {
+            let fixed = format!("{lower}-{}", corrected.to_lowercase());
+            if !speller.forbidden(&fixed)
+                && (accepts(lex, &fixed)
+                    || pairs::modifier(&lower) && listed_inflection(lex, speller, &fixed))
+            {
+                candidates.insert((rank, 0, format!("{prefix}-{corrected}")));
+            }
         }
         if nominal {
             for r in lex.analyze(corrected).iter().filter(|r| common(&r.pos)) {

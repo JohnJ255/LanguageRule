@@ -1531,6 +1531,11 @@ impl Grammar {
                 // the marker. Compare them to the whole matched pattern.
                 let context_start = path.iter().flatten().next().map_or(a, |r| r.start);
                 let context_end = path.iter().flatten().next_back().map_or(b, |r| r.end - 1);
+                if lex.lang == Language::English
+                    && crate::tokens::distinct_roles(&rule.id, tokens, a, b)
+                {
+                    continue;
+                }
                 if a == b
                     && lex.lang == Language::English
                     && crate::tokens::unrelated_predicate(

@@ -91,10 +91,12 @@ class Lab(unittest.TestCase):
     def test_shape_samples_reserve_all_earlier_blocks(self):
         with patch.object(name_controls, "samples", side_effect=lambda l, r, n, **k: {
                 "capital": list(range(n)), "compound": list(range(n))}):
-            slices = [name_controls.draw("en", b"", i) for i in range(1, 8)]
+            slices = [name_controls.draw("en", b"", i) for i in range(1, 10)]
             for group in ("compound", "capital"):
                 self.assertTrue(all(len(d[group]) == 120 for d in slices))
-                self.assertEqual([n for d in slices for n in d[group]], list(range(840)))
+                self.assertEqual([n for d in slices for n in d[group]], list(range(1080)))
+            with self.assertRaises(ValueError):
+                name_controls.draw("en", b"", 10)
             with self.assertRaises(ValueError):
                 name_controls.draw("en", b"", 0)
         with patch.object(name_controls, "samples", side_effect=lambda *args, yo_count: {
@@ -102,6 +104,8 @@ class Lab(unittest.TestCase):
             self.assertEqual(name_controls.draw("ru", b"", 4)["yo"], list(range(120)))
             self.assertEqual(name_controls.draw("ru", b"", 5)["yo"], list(range(120, 240)))
             self.assertEqual(name_controls.draw("ru", b"", 7)["yo"], list(range(360, 480)))
+            self.assertEqual(name_controls.draw("ru", b"", 8)["yo"], list(range(480, 600)))
+            self.assertEqual(name_controls.draw("ru", b"", 9)["yo"], list(range(600, 720)))
 
     def test_swap_confines_damage_to_the_selected_component_and_scores_exact_recovery(self):
         for group, word, target in [

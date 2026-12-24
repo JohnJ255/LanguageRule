@@ -12,6 +12,39 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
             .check(text, &Default::default(), &Default::default())
             .unwrap()
     };
+    // Keep the opening-case check alive after genuine clause boundaries;
+    // punctuation internal to a name or label is not such a boundary.
+    for (text, sentences, error) in [
+        ("The U.S. has five lakes.", 1, None),
+        ("They argued over U.K. policy.", 1, None),
+        ("In the U.K. they use miles.", 1, None),
+        ("We grew fruit, e.g. apples.", 1, None),
+        ("The park, i.e. the garden, was wet.", 1, None),
+        ("Maria J. drove quietly.", 1, None),
+        ("Peter A. and Nina B. were both there.", 1, None),
+        ("We use Yahoo! to find sites.", 1, None),
+        ("He tried 1. d4 d5.", 1, None),
+        ("They left the U.S. We stayed.", 2, None),
+        ("We left the U.S. they stayed.", 2, Some("they")),
+        ("We left the U.S.\n\nthen it rained.", 2, Some("then")),
+        ("I picked option C. they left.", 2, Some("they")),
+        ("I called James B. he answered.", 2, Some("he")),
+        ("Read line 2. go home.", 2, Some("go")),
+        ("She said hello! it was late.", 2, Some("it")),
+    ] {
+        let ts = tokenize(&checker.lexicon, text);
+        assert_eq!(
+            ts.iter().filter(|t| t.first).count(),
+            sentences,
+            "{text}: {ts:?}"
+        );
+        let marked = check(text)
+            .into_iter()
+            .filter(|m| m.rule.id == "UPPERCASE_SENTENCE_START")
+            .map(|m| &text[m.offset..m.offset + m.length])
+            .collect::<Vec<_>>();
+        assert_eq!(marked, error.into_iter().collect::<Vec<_>>(), "{text}");
+    }
     for text in [
         "They all work here.",
         "They all met outside.",
@@ -54,7 +87,133 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
             .any(|m| matches!(m.rule.id.as_str(), "WH_AUX_PROPER_NOUN_AGR" | "HE_VERB_AGR")),
         "{question:?}"
     );
+    // A valid participle or an embedded predicate must not license a
+    // correction elsewhere in the same clause. Conversely the same
+    // trigger without that independent evidence must still fire.
+    for (text, id) in [
+        (
+            "They discussed several other approved projects.",
+            "SEVERAL_OTHER",
+        ),
+        ("We talked at the job fair.", "AT_THE_JOB"),
+        ("He was at the job interview.", "AT_THE_JOB"),
+        ("There are no firm dates.", "THERE_RE_MANY"),
+        ("There are no book reviews here.", "THERE_RE_MANY"),
+        ("There were no park benches.", "THERE_RE_MANY"),
+        ("There are two inside.", "THERE_RE_MANY"),
+        ("There are no known surviving species.", "THERE_RE_MANY"),
+        ("There are no red missing coats.", "THERE_RE_MANY"),
+        ("There were no known surviving animals.", "THERE_RE_MANY"),
+        ("Will those groups travel?", "CAN_I_VBD"),
+        ("Could that thought not have occurred to her?", "CAN_I_VBD"),
+        (
+            "It was announced via some web site that May was back.",
+            "SOME_NN_VBP",
+        ),
+        ("The lesson was offered to grades 4-5.", "TO_NON_BASE"),
+        ("She has a sister who's pretty smart.", "WHOS"),
+        ("The light here is not good.", "NO_NOT"),
+        ("The meaning here is not clear.", "NO_NOT"),
+        ("Each seeks to be first.", "EVERY_EACH_SINGULAR"),
+        ("Each plans to finish on time.", "EVERY_EACH_SINGULAR"),
+        ("I knew I'd break a glass.", "PRP_HAVE_VB"),
+        ("We shall begin prolonged talks.", "BEING_BEGIN"),
+        ("The pilots begin sustained operations.", "BEING_BEGIN"),
+        ("Pilots begin sustained air patrols.", "BEING_BEGIN"),
+        (
+            "Though many claim that the council will act, I doubt it.",
+            "MANY_NN",
+        ),
+        ("Which of his people knows him?", "PEOPLE_VBZ"),
+        ("How did they go from first to worst?", "GETS_WORST"),
+        ("I frigging like them!", "PRP_VBG"),
+        ("The man we want driving this car is here.", "AFFORD_VBG"),
+        ("I am fitting windows in this room.", "PROGRESSIVE_VERBS"),
+        ("We know that your buying plan is ready.", "YOUR"),
+        ("Thanks for all your continuing work of late.", "YOUR"),
+        ("The town we were in was quiet.", "WERE_WHERE"),
+        ("That may be it.", "MAY_BE"),
+        ("I like Ruby, .NET and Java.", "COMMA_PERIOD"),
+        ("Please read www.example.eg for details.", "E_G"),
+        ("Please visit sample.com.tr today.", "TR"),
+        ("The new app (IM client) works well.", "IM_I_M"),
+        ("Do you have a broken toy?", "HAVE_A_VBN"),
+        ("He has saw marks on his desk.", "HAVE_PART_AGREEMENT"),
+        ("He has saw blades in his store.", "HAVE_PART_AGREEMENT"),
+        ("I would like to hear it's going better.", "IT_IS"),
+        ("Their site allows you access to books.", "ALLOW_TO_DO"),
+        ("I met those who see loved ones trying to read.", "ONES"),
+        ("It depends on how much workers know.", "MUCH_COUNTABLE"),
+        ("Consider how much firms have paid.", "MUCH_COUNTABLE"),
+    ] {
+        let found = check(text);
+        assert!(!found.iter().any(|m| m.rule.id == id), "{text}: {found:?}");
+    }
+    for (text, id) in [
+        ("How much dogs sleep?", "MUCH_COUNTABLE"),
+        ("There are much letters.", "MUCH_COUNTABLE"),
+        ("I saw many other.", "SEVERAL_OTHER"),
+        ("They are at the job.", "AT_THE_JOB"),
+        ("Can you checked the answer?", "CAN_I_VBD"),
+        ("There is not time to wait.", "NO_NOT"),
+        ("I have break a glass.", "PRP_HAVE_VB"),
+        ("I want cooking a meal.", "AFFORD_VBG"),
+        ("I am not fitting for that job.", "PROGRESSIVE_VERBS"),
+        ("If your using a car, call me.", "YOUR"),
+        ("May be I forgot.", "MAY_BE"),
+        ("Thank you,.", "COMMA_PERIOD"),
+        ("IM hungry.", "IM_I_M"),
+        ("They had drank it already.", "HAVE_PART_AGREEMENT"),
+        ("He has saw birds in the garden.", "HAVE_PART_AGREEMENT"),
+        ("He has spoke words at length.", "HAVE_PART_AGREEMENT"),
+        (
+            "Each groups to be tested has its own rules.",
+            "EVERY_EACH_SINGULAR",
+        ),
+        (
+            "My car stays dry, but his get's very wet.",
+            "VERB_APOSTROPHE_S",
+        ),
+        ("Things went from bad to worst.", "GETS_WORST"),
+        ("I writing her!", "PRP_VBG"),
+        ("Could this doing harm to our house?", "CAN_I_VBD"),
+        (
+            "Birds are here, some other tell that we are wrong.",
+            "SOME_NN_VBP",
+        ),
+        ("They want to grades 1-3 now.", "TO_NON_BASE"),
+        ("If your using multiple search tools, stop.", "YOUR"),
+        ("He should be please with us.", "MD_BE_NON_VBP"),
+    ] {
+        let found = check(text);
+        assert!(found.iter().any(|m| m.rule.id == id), "{text}: {found:?}");
+    }
+    for text in [
+        "If you should be please tell us.",
+        "If he can be please tell us now.",
+    ] {
+        let found = check(text);
+        assert!(
+            !found.iter().any(|m| matches!(
+                m.rule.id.as_str(),
+                "MD_BE_NON_VBP" | "SHOULD_BE_DO" | "MUST_BE_DO"
+            )),
+            "{text}: {found:?}"
+        );
+    }
     for (text, rule, old, new) in [
+        (
+            "There are no book on the shelf.",
+            "THERE_RE_MANY",
+            "book",
+            "books",
+        ),
+        (
+            "There were no park in our district.",
+            "THERE_RE_MANY",
+            "park",
+            "parks",
+        ),
         (
             "There are many group that we like.",
             "THERE_RE_MANY",

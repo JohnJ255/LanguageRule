@@ -13,8 +13,43 @@ pub(super) fn nominal_head(ts: &[Token], start: usize) -> Option<usize> {
     let [det, item, word, rest @ ..] = &ts[start..] else {
         return None;
     };
-    if item.first || word.first || !item.has("NN") {
+    if item.first || word.first {
         return None;
+    }
+    if det.lower == "no" && (item.has("JJ") || item.has("VBN")) {
+        if word.has("NNS") {
+            return Some(start + 2);
+        }
+        if (word.has("JJ") || word.has("VBG"))
+            && rest
+                .first()
+                .is_some_and(|head| !head.first && head.has("NNS"))
+        {
+            return Some(start + 3);
+        }
+    }
+    if !item.has("NN") {
+        return None;
+    }
+    // In existential clauses a singular classifier can modify the
+    // counted plural ("no park benches"). Do not read a finite verb
+    // with an object as a plural head ("no child reads this").
+    if det.lower == "no"
+        && matches!(&ts[..start], [..,there,be] if there.lower=="there" && matches!(be.lower.as_str(),"are"|"were"))
+    {
+        if word.has("NNS")
+            && (!finite(word)
+                || rest
+                    .first()
+                    .is_some_and(|t| t.has("PCT") || t.has("IN") || t.has("RB")))
+        {
+            return Some(start + 2);
+        }
+        // A locative complement closes the noun group. An intervening
+        // noun/verb homograph is its head, not a verb predicated of "no".
+        if (word.has("PCT") || word.has("IN")) && item.has("VB") && !item.has("IN") {
+            return Some(start + 1);
+        }
     }
     if det.has("CD")
         && item.readings.iter().any(|r| {
@@ -348,11 +383,14 @@ pub(super) fn disambiguate(tokens: &mut [Token]) {
                 // closes its own group after the subject.
                 word.prefer(|p| matches!(p, "PDT" | "DT" | "PRP"));
             } else if matches!(subject.lower.as_str(), "many" | "few" | "several")
-                && subject.first
+                && (subject.first
+                    || matches!(left, [.., link, _] if matches!(link.lower.as_str(),"though"|"although"|"but"|"while")))
                 && word.has("VBP")
                 && word.has("NN")
-                && matches!(right, [link, subject, verb, ..] if link.lower == "that"
+                && (matches!(right, [link, subject, verb, ..] if link.lower == "that"
                     && (subject.has("PRP_S") || subject.has("NNS")) && finite(verb))
+                    || matches!(right, [link, det, subject, verb, ..] if link.lower=="that"
+                        && det.has("DT") && subject.has("NN") && finite(verb)))
             {
                 // A quantifier can be a subject; a separate finite
                 // clause distinguishes "many say that ..." from

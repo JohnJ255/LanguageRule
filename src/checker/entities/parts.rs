@@ -2,8 +2,10 @@
 //! A component is evidence for a role, not a new standalone spelling.
 //! Grammar examples and the document being checked are never indexed.
 use super::{locative, name_anchor, name_case, near, noun_in, predicate, spaced, title_before};
-use crate::{Language, Token};
+use crate::{Language, Lexicon, Speller, Token};
 use std::{collections::BTreeMap, fs, io, path::Path};
+
+mod borrowed;
 
 const FIRST: u8 = 1;
 const LAST: u8 = 2;
@@ -82,6 +84,11 @@ impl NameParts {
                     continue;
                 };
                 let Some(c) = words.next() else {
+                    // Keep short second words in the complete global
+                    // phrase, never in the standalone surname index.
+                    if source == 0 && name(a) && b.len() == 2 && name_case(b, false) {
+                        insert(value, PAIR);
+                    }
                     if name(a) && name(b) {
                         insert(value, PAIR);
                         if matches!(
@@ -172,11 +179,16 @@ impl NameParts {
         text: &str,
         ts: &[Token],
         i: usize,
-        ru: bool,
+        lex: &Lexicon,
+        speller: &Speller,
         choices: &[String],
     ) -> bool {
         let t = &ts[i];
-        if !t.raw.starts_with(char::is_uppercase) || !(3..=40).contains(&t.raw.chars().count()) {
+        let ru = lex.lang == Language::Russian;
+        if ru && borrowed::language_example(text, ts, i, choices) {
+            return true;
+        }
+        if !t.raw.starts_with(char::is_uppercase) || !(2..=40).contains(&t.raw.chars().count()) {
             return false;
         }
         let prev = i
@@ -185,9 +197,36 @@ impl NameParts {
             .map(|j| &ts[j]);
         let next = ts.get(i + 1).filter(|_| spaced(text, &ts[i..=i + 1]));
         if ru && name_case(t.raw, true) {
-            return self.russian(text, ts, i, prev, next, choices);
+            return borrowed::dotted_stem(lex, speller, t)
+                || self.borrowed_name(text, ts, i, lex, choices)
+                || self.russian(text, ts, i, prev, next, choices);
+        }
+        if !ru && next.is_some_and(|n| n.raw == n.lower && n.has("NN") && !n.has("NNP")) {
+            if let Some(base) = t
+                .raw
+                .strip_suffix("'s")
+                .or_else(|| t.raw.strip_suffix("’s"))
+            {
+                // Require an independently recorded personal name,
+                // not just the capital and the possessive ending.
+                return name_case(base, false)
+                    && self.roles(base) & (FIRST | LAST) != 0
+                    && choices.is_empty()
+                    && !speller.forbidden(base);
+            }
         }
         if !name_case(t.raw, false) {
+            return false;
+        }
+        let pair = prev.is_some_and(|p| {
+            name_case(p.raw, false) && self.roles(&text[p.start..t.end]) & PAIR != 0
+        }) || next.is_some_and(|n| {
+            name_case(n.raw, false) && self.roles(&text[t.start..n.end]) & PAIR != 0
+        });
+        if ru && pair && choices.is_empty() {
+            return true;
+        }
+        if t.raw.chars().count() < 3 {
             return false;
         }
         let role = self.roles(t.raw);
@@ -203,6 +242,8 @@ impl NameParts {
                 && (role & GLOBAL != 0 && context
                     || prev.is_some_and(|p| {
                         p.raw == "ОС" && role != 0
+                            || role & FIRST != 0 && noun_in(p, &["имя"])
+                            || role & LAST != 0 && noun_in(p, &["фамилия"])
                             || noun_in(p, &["клавиша", "кнопка"])
                                 && matches!(
                                     t.raw,
@@ -222,11 +263,7 @@ impl NameParts {
         }
         // An exact two-word proper name can be missing from both
         // single-word dictionaries. Never cross a line or punctuation.
-        if prev.is_some_and(|p| {
-            name_case(p.raw, false) && self.roles(&text[p.start..t.end]) & PAIR != 0
-        }) || next.is_some_and(|n| {
-            name_case(n.raw, false) && self.roles(&text[t.start..n.end]) & PAIR != 0
-        }) {
+        if pair {
             return true;
         }
         if role == 0 || !t.original_readings().is_empty() {
@@ -257,9 +294,33 @@ impl NameParts {
                             )
                     })
             });
-        let subject =
-            role & REPEATED != 0 && role & (FIRST | LAST) != 0 && next.is_some_and(predicate);
-        (place || full || person || subject) && sound(t, choices, role & REPEATED != 0)
+        let subject = role & (FIRST | LAST) != 0
+            && next.is_some_and(predicate)
+            && (role & REPEATED != 0
+                || !t.first && prev.is_some_and(|p| p.has("IN") || p.has("CC")));
+        let named = role & (FIRST | LAST) != 0 && prev.is_some_and(|p| p.raw == "named");
+        let short_given = role & FIRST != 0
+            && t.raw.is_ascii()
+            && t.raw.len() == 4
+            && (person || next.is_some_and(predicate))
+            && choices.len() >= 2
+            && choices.iter().all(|s| {
+                !near(&t.lower.chars().collect::<Vec<_>>(), s)
+                    || s.len() == t.raw.len()
+                        && s.to_ascii_lowercase()
+                            .bytes()
+                            .zip(t.lower.bytes())
+                            .filter(|(a, b)| a != b)
+                            .count()
+                            == 1
+                    || s.len() + 1 == t.raw.len()
+                        && t.raw.starts_with(s)
+                        && !lex.analyze(s).iter().any(|r| r.pos == "NNP")
+                        && !t.raw.as_bytes().windows(2).any(|w| w[0] == w[1])
+            });
+        short_given
+            || (place || full || person || subject || named)
+                && sound(t, choices, role & REPEATED != 0)
     }
 
     fn russian(
@@ -403,6 +464,7 @@ fn roman(word: &str) -> Option<String> {
         }
         if let Some((piece, latin)) = [
             ("дзи", "ji"),
+            ("дзу", "zu"),
             ("дзава", "zawa"),
             ("дза", "za"),
             ("ава", "awa"),

@@ -4,9 +4,11 @@ use super::orthography::titled;
 use crate::{Lexicon, Speller, Token};
 
 mod classes;
+mod constructions;
 mod productivity;
 mod roles;
 pub(super) use classes::licensed;
+pub(super) use constructions::prefix_conflict;
 
 pub(super) enum Decision {
     Accept,
@@ -101,6 +103,9 @@ pub(super) fn classify(
     }
     if speller.forbidden(tail) {
         return Unknown;
+    }
+    if left_known && !right_known && constructions::bound_adjective(lex, speller, base, tail) {
+        return Accept;
     }
     if left_known != right_known {
         if let Some(word) = classes::repair(lex, speller, base, tail, left_known) {

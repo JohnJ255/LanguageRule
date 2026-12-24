@@ -221,42 +221,48 @@ fn numbers(stem: &str, tail: &str, prev: &str, next: Option<&Token>) -> bool {
     {
         return face || matches!(stem, "thirteen" | "fifteen" | "sixteen");
     }
-    face && matches!(
-        tail,
-        "ten"
-            | "eleven"
-            | "twelve"
-            | "thirteen"
-            | "fourteen"
-            | "fifteen"
-            | "sixteen"
-            | "seventeen"
-            | "eighteen"
-            | "nineteen"
-            | "twenty"
-            | "thirty"
-            | "forty"
-            | "fifty"
-    ) && (matches!(
-        prev,
-        "at" | "around"
-            | "before"
-            | "after"
-            | "until"
-            | "since"
-            | "from"
-            | "to"
-            | "by"
-            | "about"
-            | "past"
-            | "is"
-            | "was"
-    ) || next.is_some_and(|n| {
-        matches!(
-            n.lower.as_str(),
-            "am" | "pm" | "tonight" | "tomorrow" | "train" | "flight" | "bus" | "meeting"
+    // A time preposition alone doesn't license a count: contrast
+    // "for seven-thirty" with "for seven-thirty guests".
+    face && !next.is_some_and(|n| n.has("NNS"))
+        && matches!(
+            tail,
+            "ten"
+                | "eleven"
+                | "twelve"
+                | "thirteen"
+                | "fourteen"
+                | "fifteen"
+                | "sixteen"
+                | "seventeen"
+                | "eighteen"
+                | "nineteen"
+                | "twenty"
+                | "thirty"
+                | "forty"
+                | "fifty"
         )
-    }))
+        && (matches!(
+            prev,
+            "at" | "around"
+                | "for"
+                | "till"
+                | "before"
+                | "after"
+                | "until"
+                | "since"
+                | "from"
+                | "to"
+                | "by"
+                | "about"
+                | "past"
+                | "is"
+                | "was"
+        ) || next.is_some_and(|n| {
+            matches!(
+                n.lower.as_str(),
+                "am" | "pm" | "tonight" | "tomorrow" | "train" | "flight" | "bus" | "meeting"
+            )
+        }))
 }
 
 // Used by the spelling checks and the one-component repair filter, so
@@ -273,6 +279,9 @@ pub(in crate::checker) fn licensed(
     let noun = left.iter().any(|r| super::common(&r.pos));
     let singular = right.iter().any(|r| super::common(&r.pos));
     let cardinal = left.iter().any(|r| r.pos == "CD");
+    if super::prefix_conflict(lex, stem, right) {
+        return false;
+    }
     let head = next.is_some_and(|n| n.has("NN") && !n.has("NNP"));
     let prev = previous.map(|p| p.lower.as_str()).unwrap_or("");
     let attribute = head
@@ -323,6 +332,9 @@ pub(in crate::checker) fn licensed(
         return true;
     }
     if super::productivity::licensed(lex, stem, tail, left, right, previous, next) {
+        return true;
+    }
+    if super::constructions::licensed(lex, stem, tail, left, right, previous, next) {
         return true;
     }
 

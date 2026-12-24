@@ -114,6 +114,13 @@ Mozilla-B2G Gaia → Spell On It и [CC BY 4.0](https://creativecommons.org/lice
   [English speller](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/java/org/languagetool/rules/en/AbstractEnglishSpellerRule.java)
   and [component checks](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-core/src/main/java/org/languagetool/rules/spelling/morfologik/MorfologikSpellerRule.java)
   in LT 6.8. No Java source or generated index is included.
+* Дополнительные ориентиры для сравнения поведения 6.8:
+  [разбор английского контекста](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/en/src/main/java/org/languagetool/tagging/en/EnglishHybridDisambiguator.java),
+  [русская орфография](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/ru/src/main/java/org/languagetool/rules/ru/MorfologikRussianSpellerRule.java)
+  и [дефисные сочетания](https://github.com/languagetool-org/languagetool/blob/v6.8/languagetool-language-modules/ru/src/main/java/org/languagetool/rules/ru/RussianCompoundRule.java).
+  Проверки границ, ролей в сочетаниях, имён, склонения и синтетические
+  регрессии — собственные материалы LanguageRule, LGPL-2.1-or-later.
+  Файлы сегментации, модели OpenNLP и список `compounds.txt` не переносились.
 * Keep data replaceable. Do not include ambiguous assets. Check project name availability,
   author metadata, all history, notices and source availability before release.
 * CI references [actions/checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)

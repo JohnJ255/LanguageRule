@@ -14,6 +14,21 @@ impl Speller {
             return false;
         }
         if let Some((left, right)) = lower.split_once('-') {
+            // Some indefinite pronouns are stored only without dots as
+            // a whole, even though the free interrogative has both
+            // spellings. Match the entire feature bundle of the two.
+            if matches!(right, "нибудь" | "либо" | "то") && left.contains('ё') {
+                let plain = lower.replace('ё', "е");
+                return self.accepts(&plain)
+                    && self.accepts(left)
+                    && lex.analyze(left).iter().any(|a| {
+                        a.pos.starts_with("ADJ:MPR:")
+                            && lex.analyze(&plain).iter().any(|b| {
+                                a.pos == b.pos
+                                    && b.lemma.split_once('-') == Some((a.lemma.as_str(), right))
+                            })
+                    });
+            }
             // Some listed compound adjectives have only the е spelling,
             // even in the strict graph. Require the *exact* inflection;
             // two independently valid words do not license a new pairing.

@@ -487,13 +487,20 @@ pub(crate) fn russian(text: &str, tokens: &[Token], lex: &Lexicon, out: &mut Vec
             return !(tokens.get(at).is_some_and(|t| t.start == f.span.start)
                 && ru::thanking(&tokens[at..], f.span.end));
         }
-        if f.rule.id != "NO_KAK_POPALO" {
+        if !matches!(f.rule.id.as_str(), "NO_KAK_POPALO" | "Comma_before_kak") {
             return true;
         }
         let at = tokens.partition_point(|t| t.start < f.span.start);
         if let [comma, right @ ..] = &tokens[at..] {
-            if comma.raw == "," && right.get(1).is_some_and(|v| v.end == f.span.end) {
-                if ru::literal_popalo(right) {
+            let idiom = f.rule.id == "NO_KAK_POPALO";
+            let end = if idiom { 1 } else { 2 };
+            if comma.raw == "," && right.get(end).is_some_and(|v| v.end == f.span.end) {
+                let keep_comma = if idiom {
+                    ru::literal_popalo(right)
+                } else {
+                    ru::free_comparison(&tokens[..at], right)
+                };
+                if keep_comma {
                     return false;
                 }
                 // The marker consumes the space after the comma. Do not

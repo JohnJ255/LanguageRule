@@ -1,6 +1,30 @@
 //! Contexts where an isolated Russian word has several valid readings.
 use super::{unique, Lexicon, Token};
 
+// A detached comparison may follow a complete predicate and its
+// locative complement. A bare nominal after "как" is not by itself
+// proof of an adverbial idiom. Do not look across a clause boundary.
+pub(super) fn free_comparison(left: &[Token], right: &[Token]) -> bool {
+    let [.., verb, prep, place] = left else {
+        return false;
+    };
+    let [link, image, ..] = right else {
+        return false;
+    };
+    !prep.first
+        && !place.first
+        && !link.first
+        && !image.first
+        && link.lower == "как"
+        && matches!(
+            prep.lower.as_str(),
+            "из" | "с" | "в" | "на" | "над" | "под" | "по" | "за" | "через" | "к"
+        )
+        && place.has("NN:")
+        && image.has("NN:")
+        && (verb.has("VB:Past:") || verb.has("VB:Real:") || verb.has("VB:Fut:"))
+}
+
 pub(super) fn paired_names(a: &Token, b: &Token, verb: &Token, lex: &Lexicon) -> Option<String> {
     // "Сестра и помощница" can refer to a single person. Only offer
     // a plural for two distinct, recognisable nominative given names.
@@ -613,6 +637,10 @@ fn governs_object(left: &[Token]) -> bool {
         if !verb.has("NN:") {
             return true;
         }
+        let before = match before {
+            [prior @ .., neg] if neg.lower == "не" && !neg.first => prior,
+            _ => before,
+        };
         let Some((subject, prefix)) = before.split_last() else {
             return false;
         };
@@ -658,6 +686,15 @@ pub(super) fn possessive(
     {
         "P"
     } else if governs_object(left)
+        // Negation licenses a genitive object. In that position a
+        // singular neuter in -ия may look exactly like a plural
+        // accusative. Require a genitive of the same gender on both
+        // words, not merely an ambiguous ending on the noun.
+        && !(left.len() >= 2
+            && left[left.len()-2].lower == "не"
+            && ["Masc", "Neut", "Fem"].iter().any(|gender|
+                word.has(&format!("ADJ:MPR:{gender}:R"))
+                    && noun.has(&format!("NN:Inanim:{gender}:Sin:R"))))
         && !noun.has("VB:")
         && noun
             .readings

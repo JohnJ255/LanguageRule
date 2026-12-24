@@ -28,7 +28,10 @@ pub(crate) fn vowel_sound(t: &Token) -> Option<bool> {
         }
         return None;
     }
-    if word.starts_with("one") && !word.starts_with("oner")
+    // The initial component determines the article, e.g. once-popular.
+    // Do not extend the /w/ reading to other words beginning in "onc".
+    if word.split('-').next() == Some("once")
+        || word.starts_with("one") && !word.starts_with("oner")
         || [
             "euro",
             "ewe",
