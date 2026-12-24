@@ -314,7 +314,16 @@ impl Mentions {
             } else if !ru && object {
                 references.insert(t.raw, (sentence, i));
             }
-            if length >= 5 && (evidence.is_some() || subject || oblique || object) {
+            // In questions the auxiliary precedes the subject, but in
+            // the answer the finite verb follows it. Require a separate
+            // sentence as with longer names; a single accent is not enough.
+            let short_accent = !ru && length == 4 && !t.raw.is_ascii();
+            let inverted = short_accent
+                && prev.is_some_and(|v| matches!(v.lower.as_str(), "does" | "did"))
+                && next.is_some_and(|v| v.has("VB"));
+            if (length >= 5 || short_accent)
+                && (evidence.is_some() || subject || oblique || object || inverted)
+            {
                 let trace = traces.entry(t.raw).or_insert(Trace {
                     first_sentence: sentence,
                     repeated: false,

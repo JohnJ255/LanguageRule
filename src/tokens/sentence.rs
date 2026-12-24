@@ -96,3 +96,23 @@ pub(super) fn brand_mark(ts: &[Token], i: usize) -> bool {
             && matches!(r.lemma.as_str(),"use"|"visit"|"open"|"search"))
         && to.space && to.raw=="to" && base.space && base.has("VB"))
 }
+
+// A quoted question may itself be the subject of an outside verb.
+// Require the opening quote and the outside modal + infinitive; do
+// not merge a new sentence with a fresh subject into dialogue.
+pub(super) fn quoted_subject(ts: &[Token], i: usize) -> bool {
+    let [modal, verb, ..] = &ts[i + 1..] else {
+        return false;
+    };
+    if !modal.has("MD") || !verb.readings.iter().any(|r| r.pos == "VB") {
+        return false;
+    }
+    ts[..i]
+        .iter()
+        .rev()
+        .take(32)
+        .find(|t| matches!(t.raw, "\"" | "“" | "”"))
+        .is_some_and(|open| {
+            matches!((open.raw, ts[i].raw), ("\"", "\"") | ("“", "”")) && (open.first || open.space)
+        })
+}

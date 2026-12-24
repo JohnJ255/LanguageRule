@@ -16,6 +16,9 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
     // punctuation internal to a name or label is not such a boundary.
     for (text, sentences, error) in [
         ("The U.S. has five lakes.", 1, None),
+        ("He edited the setup.rb file.", 1, None),
+        ("The choice “Who came?” would interest them.", 1, None),
+        ("He said “Who came?” they waited.", 2, Some("they")),
         ("They argued over U.K. policy.", 1, None),
         ("In the U.K. they use miles.", 1, None),
         ("We grew fruit, e.g. apples.", 1, None),
@@ -38,10 +41,11 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
             sentences,
             "{text}: {ts:?}"
         );
+        let units: Vec<u16> = text.encode_utf16().collect();
         let marked = check(text)
             .into_iter()
             .filter(|m| m.rule.id == "UPPERCASE_SENTENCE_START")
-            .map(|m| &text[m.offset..m.offset + m.length])
+            .map(|m| String::from_utf16(&units[m.offset..m.offset + m.length]).unwrap())
             .collect::<Vec<_>>();
         assert_eq!(marked, error.into_iter().collect::<Vec<_>>(), "{text}");
     }
@@ -80,6 +84,22 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
             "{text}: {matches:?}"
         );
     }
+    // The past tense has two overlapping number diagnostics. Checking
+    // only the winner would mask a second alert on the same possessor.
+    for text in [
+        "There was a children's contest.",
+        "There was a women's choir.",
+        "There was a men's and women's league.",
+        "There is a children's play at school.",
+    ] {
+        let found = check(text);
+        assert!(
+            found
+                .iter()
+                .all(|h| !matches!(h.rule.id.as_str(), "THERE_S_MANY" | "THERE_WAS_MANY")),
+            "{text}: {found:?}"
+        );
+    }
     let question = check("Are NASA research projects in trouble?");
     assert!(
         !question
@@ -96,6 +116,85 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
             "SEVERAL_OTHER",
         ),
         ("We talked at the job fair.", "AT_THE_JOB"),
+        (
+            "The team has a range of desk and floor lamps.",
+            "A_COLLECTIVE_OF_NN",
+        ),
+        ("There is a men's and women's league.", "THERE_S_MANY"),
+        ("We don't each own a farm.", "I_DONT_DT"),
+        ("They do not each take a ticket.", "I_DONT_DT"),
+        (
+            "I could stay, but he might by working late.",
+            "BY_PASSIVE_PARTICIPLE_BE",
+        ),
+        ("We invited Alice, Bob and me home.", "CONFUSION_OF_ME_I"),
+        (
+            "She invited Jane, Fred and me home on Friday.",
+            "CONFUSION_OF_ME_I",
+        ),
+        ("Please take Mary and me off the list.", "CONFUSION_OF_ME_I"),
+        ("Let's all three of us walk home.", "LETS_LET"),
+        ("Let's all five of us call him.", "LETS_LET"),
+        (
+            "Much of our food in these shops comes from Italy.",
+            "POSSESSIVE_APOSTROPHE",
+        ),
+        (
+            "The effect of these drugs comes later.",
+            "POSSESSIVE_APOSTROPHE",
+        ),
+        (
+            "A sign of the times comes to mind.",
+            "POSSESSIVE_APOSTROPHE",
+        ),
+        ("Each children's book was checked.", "EACH_EVERY_NNS"),
+        ("Each children's book was checked.", "AGREEMENT_SENT_START"),
+        ("We tried to better form the groups.", "TYPO_FORM_FROM"),
+        ("I can handle the problems this causes.", "THIS_NNS_VB"),
+        ("Here the problem lies with us.", "THERE_MISSING_VERB"),
+        ("Here the difference lies in cost.", "THERE_MISSING_VERB"),
+        ("The general's march was delayed.", "LOWERCASE_MONTHS"),
+        (
+            "Any ideas on how to fix this are welcome.",
+            "PLURAL_VERB_AFTER_THIS",
+        ),
+        (
+            "It is vital to housing and related services.",
+            "IT_IS_JJ_TO_VBG",
+        ),
+        ("Why did the group called 'Fire' leave?", "DID_PAST"),
+        ("Why did the band called 'Sun' win?", "DID_PAST"),
+        ("These were cruise ship passengers.", "BEEN_PART_AGREEMENT"),
+        ("Was it guilt by association?", "BE_PART_AGREEMENT_2"),
+        (
+            "He is the kind of expert we want running the test.",
+            "AFFORD_VBG",
+        ),
+        ("I look forward to rain.", "ADMIT_ENJOY_VB"),
+        ("I look forward to snow.", "ADMIT_ENJOY_VB"),
+        ("This does wonders for the team.", "THIS_NNS"),
+        ("This does wonders for the team.", "DID_BASEFORM"),
+        ("This tool does prices in pounds.", "DID_BASEFORM"),
+        ("Has he amazing ideas?", "PRP_VBG"),
+        (
+            "Where are her old friends who knew our cat and who saw him yesterday?",
+            "COMMA_COMPOUND_SENTENCE_2",
+        ),
+        ("It seems to me you know them.", "PRP_COMMA"),
+        ("It appears to me she won't be here.", "PRP_COMMA"),
+        ("Jane D. Ive works here.", "IVE_CONTRACTION"),
+        ("Please include <!-- hidden --> in the file.", "ARROWS"),
+        ("She is reading, and lets out a sigh.", "LETS_LET"),
+        (
+            "Do you know the author who wrote the book and who later moved to France?",
+            "COMMA_COMPOUND_SENTENCE_2",
+        ),
+        (
+            "Wait, let’s celebrate her arrival.",
+            "NOUN_APOSTROPHE_S_VERB",
+        ),
+        ("Wait, let’s celebrate her arrival.", "PRP_HAVE_VB"),
+        ("The workers Sarah needs do not live here.", "DO_TO"),
         ("He was at the job interview.", "AT_THE_JOB"),
         ("There are no firm dates.", "THERE_RE_MANY"),
         ("There are no book reviews here.", "THERE_RE_MANY"),
@@ -152,6 +251,53 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
     for (text, id) in [
         ("How much dogs sleep?", "MUCH_COUNTABLE"),
         ("There are much letters.", "MUCH_COUNTABLE"),
+        ("We did not the report.", "I_DONT_DT"),
+        ("I didn't the puzzle.", "I_DONT_DT"),
+        ("It was a collection of car.", "A_COLLECTIVE_OF_NN"),
+        ("There is a men at the door.", "THERE_S_MANY"),
+        ("There was a men here.", "THERE_S_MANY"),
+        ("There was three men here.", "THERE_S_MANY"),
+        ("There was a children's books on the table.", "THERE_S_MANY"),
+        ("You could by mistaken.", "BY_PASSIVE_PARTICIPLE_BE"),
+        ("I like they're best friends.", "THEYRE_THEIR"),
+        ("I like it's design.", "IT_IS_2"),
+        ("They like it's color.", "IT_IS_2"),
+        ("The idea was try fruit salads.", "BEEN_PART_AGREEMENT"),
+        ("Did the pilot called?", "DID_PAST"),
+        (
+            "The man I watched recommended to read the book.",
+            "ADMIT_ENJOY_VB",
+        ),
+        ("You should try this tools.", "THIS_TOOLS"),
+        ("I can handle this problems.", "THIS_TOOLS"),
+        ("He is waiting for it's owner.", "IT_IS_2"),
+        ("Bring the box --> the display.", "ARROWS"),
+        ("The group let's all visitors take photos.", "LETS_LET"),
+        ("The school let's all students wear hats.", "LETS_LET"),
+        ("He has drank that water.", "HAVE_PART_AGREEMENT"),
+        ("His get's really expensive.", "VERB_APOSTROPHE_S"),
+        ("I have wrote a message.", "HAVE_PART_AGREEMENT"),
+        ("They arrived in march.", "LOWERCASE_MONTHS"),
+        (
+            "What is this and why do we need it?",
+            "COMMA_COMPOUND_SENTENCE_2",
+        ),
+        (
+            "Is this a car and who will drive it?",
+            "COMMA_COMPOUND_SENTENCE_2",
+        ),
+        (
+            "I don't know but who can do it?",
+            "COMMA_COMPOUND_SENTENCE_2",
+        ),
+        ("Phil and me work here.", "CONFUSION_OF_ME_I"),
+        ("Every children needs a home.", "EACH_EVERY_NNS"),
+        ("They chose to stay in it's garden.", "IT_IS_2"),
+        ("This dog does runs quickly.", "DID_BASEFORM"),
+        ("I look forward to meet you.", "ADMIT_ENJOY_VB"),
+        ("They may by surprised.", "BY_PASSIVE_PARTICIPLE_BE"),
+        ("The film was shown in it's original form.", "IT_IS"),
+        ("I have never wrote before.", "HAVE_PART_AGREEMENT"),
         ("I saw many other.", "SEVERAL_OTHER"),
         ("They are at the job.", "AT_THE_JOB"),
         ("Can you checked the answer?", "CAN_I_VBD"),
@@ -202,6 +348,18 @@ fn english_patterns_respect_local_roles_without_swallowing_real_errors() {
         );
     }
     for (text, rule, old, new) in [
+        (
+            "You can take Mary and myself off the schedule.",
+            "CONFUSION_OF_ME_I",
+            "myself",
+            "me",
+        ),
+        (
+            "She drove John and myself home.",
+            "CONFUSION_OF_ME_I",
+            "myself",
+            "me",
+        ),
         (
             "There are no book on the shelf.",
             "THERE_RE_MANY",

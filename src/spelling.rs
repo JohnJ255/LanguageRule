@@ -93,7 +93,7 @@ impl Speller {
         })
     }
 
-    fn frequency(&self, word: &str) -> Option<u8> {
+    pub(crate) fn frequency(&self, word: &str) -> Option<u8> {
         if self.prohibited.contains(word) {
             return None;
         }

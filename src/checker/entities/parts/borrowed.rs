@@ -167,6 +167,160 @@ pub(super) fn dotted_stem(lex: &Lexicon, speller: &Speller, t: &Token) -> bool {
 }
 
 impl NameParts {
+    // A plausible corruption of an installed name must not disappear.
+    // Check swaps and doubling using the existing case-sensitive index,
+    // without a second edit search across either dictionary.
+    pub(in crate::checker) fn likely_typo(&self, word: &str) -> bool {
+        if !(5..=40).contains(&word.len())
+            || !word.is_ascii()
+            || !name_case(word, false)
+            || self.roles(word) != 0
+        {
+            return false;
+        }
+        let mut bytes = word.as_bytes().to_vec();
+        for i in 1..bytes.len() {
+            if bytes[i - 1] == bytes[i] {
+                let mut shorter = word.to_owned();
+                shorter.remove(i);
+                if self.roles(&shorter) & super::GLOBAL != 0 {
+                    return true;
+                }
+            } else {
+                bytes.swap(i - 1, i);
+                let hit = self.roles(std::str::from_utf8(&bytes).unwrap()) & super::GLOBAL != 0;
+                bytes.swap(i - 1, i);
+                if hit {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn foreign_label(
+        &self,
+        text: &str,
+        ts: &[Token],
+        i: usize,
+        choices: &[String],
+        role: u8,
+    ) -> bool {
+        let t = &ts[i];
+        if !choices.is_empty() {
+            return false;
+        }
+        if role != 0
+            && ts.get(i + 1).is_some_and(|n| {
+                spaced(text, &ts[i..=i + 1])
+                    && (1..=4).contains(&n.raw.len())
+                    && n.raw.bytes().all(|b| b.is_ascii_digit())
+            })
+        {
+            return true;
+        }
+        if i >= 2
+            && role != 0
+            && ts[i - 1].raw == "в"
+            && spaced(text, &ts[i - 2..=i])
+            && noun_in(
+                &ts[i - 2],
+                &["запись", "данные", "список", "карточка", "заметка"],
+            )
+        {
+            return true;
+        }
+        if i > 0
+            && noun_in(&ts[i - 1], &["пользователь", "участник", "администратор"])
+            && t.raw.len() >= 5
+            && spaced(text, &ts[i - 1..=i])
+            && ts.get(i + 1).is_some_and(|v| {
+                spaced(text, &ts[i..=i + 1]) && (v.has("VB:") || matches!(v.raw, "был" | "была"))
+            })
+        {
+            return true;
+        }
+        // A Latin name defined by a group of artists or bands.
+        t.raw.len() >= 7
+            && matches!(&ts[i+1..],[dash,one,of,..]
+            if matches!(dash.raw,"-"|"—"|"–") && matches!(one.raw,"одна"|"один") && of.raw=="из")
+            && (i + 4..ts.len().min(i + 8)).any(|j| {
+                spaced(text, &ts[i..=j])
+                    && noun_in(&ts[j], &["группа", "коллектив", "исполнитель", "ансамбль"])
+            })
+    }
+
+    // Delimit the entire work title; do not whitelist quoted prose or
+    // arbitrary translations. The initial and final components must be
+    // title-cased and an independent dictionary witness is required.
+    pub(super) fn work_title(
+        &self,
+        text: &str,
+        ts: &[Token],
+        i: usize,
+        choices: &[String],
+    ) -> bool {
+        let Some(o) = (i.saturating_sub(8)..i)
+            .rev()
+            .find(|&k| matches!(ts[k].raw, "«" | "„" | "“" | "\""))
+        else {
+            return false;
+        };
+        if o == 0
+            || !spaced(text, &ts[o - 1..=o])
+            || !noun_in(
+                &ts[o - 1],
+                &[
+                    "игра",
+                    "фильм",
+                    "сериал",
+                    "группа",
+                    "книга",
+                    "альбом",
+                    "песня",
+                    "роман",
+                ],
+            )
+        {
+            return false;
+        }
+        let mut known = false;
+        let mut capitals = 0;
+        let mut linker = false;
+        for j in o + 1..ts.len().min(o + 10) {
+            let w = &ts[j];
+            if matches!(
+                (ts[o].raw, w.raw),
+                ("«", "»") | ("„", "“") | ("“", "”") | ("\"", "\"")
+            ) {
+                return j > i
+                    && ts[j - 1].end == w.start
+                    && capitals >= 2
+                    && known
+                    && !linker
+                    && (choices.is_empty()
+                        || self.roles(ts[i].raw) != 0 && super::sound(&ts[i], choices, false));
+            }
+            if (j == o + 1 && w.start != ts[o].end) || (j > o + 1 && !spaced(text, &ts[j - 1..=j]))
+            {
+                return false;
+            }
+            if !linker
+                && capitals > 0
+                && matches!(w.raw, "of" | "and" | "the" | "in" | "for" | "to")
+            {
+                linker = true;
+            } else if (3..=32).contains(&w.raw.len()) && name_case(w.raw, false) {
+                known |= self.roles(w.raw) != 0;
+                capitals += 1;
+                linker = false;
+            } else {
+                return false;
+            }
+        }
+        false
+    }
+
     // A single name is usable only in a personal slot. The script bridge
     // looks up a whole component; no matching by prefix, sound or distance.
     pub(super) fn borrowed_name(
@@ -208,6 +362,81 @@ impl NameParts {
             )
         });
         let introduced = prev.is_some_and(|p| p.raw == "зовут");
+        // Instrumental is licensed by the verb, not a bare preposition.
+        // Match the *entire* consonant-final lemma, including a doubled
+        // consonant when present. Never trim a repeated letter.
+        let companion = i >= 2
+            && prev.is_some_and(|p| p.raw == "с")
+            && spaced(text, &ts[i - 2..=i])
+            && ts[i - 2].readings.iter().any(|r| {
+                r.pos.starts_with("VB:")
+                    && matches!(
+                        r.lemma.as_str(),
+                        "беседовать"
+                            | "поговорить"
+                            | "разговаривать"
+                            | "дружить"
+                            | "спорить"
+                            | "ссориться"
+                            | "подружиться"
+                            | "встретиться"
+                            | "встречаться"
+                            | "знакомиться"
+                            | "познакомиться"
+                    )
+            });
+        if companion {
+            if let Some(stem) = t
+                .raw
+                .strip_suffix("ом")
+                .filter(|s| s.ends_with(|c| "бвгджзклмнпрстфхцчшщ".contains(c)))
+            {
+                let plain = stem.to_lowercase();
+                // Stressed э has distinct e/a transliterations. Require
+                // repeated independent evidence for the full given name.
+                if [plain.clone(), plain.replace('э', "а")]
+                    .into_iter()
+                    .any(|s| {
+                        roman(&s).is_some_and(|key| {
+                            self.roles(&key) & (FIRST | REPEATED) == (FIRST | REPEATED)
+                        })
+                    })
+                    && super::sound(t, choices, false)
+                {
+                    return true;
+                }
+            }
+        }
+        // Japanese name-final -shi/-chi corresponds to си/ти in
+        // Russian. Restrict it to a reported speaker with a matching
+        // given-name component in more than one independent phrase.
+        if prev.is_some_and(|p| {
+            p.readings.iter().any(|r| {
+                r.pos.starts_with("VB:")
+                    && matches!(
+                        r.lemma.as_str(),
+                        "говорить"
+                            | "сказать"
+                            | "ответить"
+                            | "спросить"
+                            | "добавить"
+                            | "пояснить"
+                    )
+            })
+        }) && ts
+            .get(i + 1)
+            .is_some_and(|n| n.start == t.end && matches!(n.raw, "." | "," | ":" | "!" | "?"))
+            && roman(t.raw).is_some_and(|r| {
+                ["si", "ti"].iter().zip(["shi", "chi"]).any(|(&a, b)| {
+                    r.strip_suffix(a).is_some_and(|stem| {
+                        self.roles(&format!("{stem}{b}")) & (FIRST | REPEATED) == (FIRST | REPEATED)
+                    })
+                })
+            })
+            && super::sound(t, choices, false)
+        {
+            return true;
+        }
         let subject =
             next.is_some_and(|v| v.has("VB:Past:") || v.has("VB:Real:") || v.has("VB:Fut:"));
         let object = prev.is_some_and(|v| {

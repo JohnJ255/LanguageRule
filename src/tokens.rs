@@ -12,6 +12,7 @@ mod groups;
 mod nominals;
 mod partitives;
 mod relations;
+mod scope;
 mod sentence;
 mod subjects;
 
@@ -197,7 +198,14 @@ fn native_tokens<'a>(
                     .rev()
                     .take(4)
                     .take_while(|w| w.raw.starts_with(char::is_alphabetic))
-                    .any(|w| matches!(w.lower.as_str(), "have" | "has" | "had"))
+                    .any(|w| {
+                        matches!(w.lower.as_str(), "have" | "has" | "had")
+                            || verb.len() >= 2
+                                && verb.bytes().all(|b| b.is_ascii_uppercase())
+                                && w.readings
+                                    .iter()
+                                    .any(|r| r.lemma == "be" && r.pos.starts_with("VB"))
+                    })
                 {
                     let base = lex.analyze(verb);
                     if !base
@@ -429,6 +437,10 @@ fn native_tokens<'a>(
             && !abbreviation
             && !(t.raw == "." && lex.lang == Language::English && sentence::dot_label(&result, i))
             && !(t.raw == "!" && lex.lang == Language::English && sentence::brand_mark(&result, i))
+            && !(t.raw == "!"
+                && lex.lang == Language::English
+                && text[t.start..].starts_with("!--")
+                && p.is_some_and(|p| p.raw == "<" && !t.space))
             || matches!(t.raw, "»" | "”" | "\"" | ")" | "]")
                 && p.is_some_and(|p| matches!(p.raw, "." | "!" | "?" | "…"));
         let attribution = terminal
@@ -436,7 +448,7 @@ fn native_tokens<'a>(
             && matches!(t.raw, "”" | "\"")
             && p.is_some_and(|p| matches!(p.raw, "!" | "?" | "…"))
             && n.is_some_and(|n| n.space && n.raw.starts_with(char::is_lowercase))
-            && speech_tag(&result[i + 1..]);
+            && (speech_tag(&result[i + 1..]) || sentence::quoted_subject(&result, i));
         let last = paragraph || (terminal && !continuation && !attribution);
         result[i].first = first;
         result[i].last = last;
@@ -445,7 +457,14 @@ fn native_tokens<'a>(
     for i in 0..result.len() {
         let (left, tail) = result.split_at_mut(i);
         let (t, right) = tail.split_first_mut().unwrap();
-        if lex.lang == Language::English && t.first && t.lower == "let" && clauses::hortative(right)
+        if lex.lang == Language::English
+            && t.lower == "let"
+            && (t.first
+                || left.last().is_some_and(|p| {
+                    matches!(p.raw, "," | ";" | ":")
+                        || matches!(p.lower.as_str(), "and" | "so" | "but") && p.has("CC")
+                }))
+            && clauses::hortative(right)
         {
             t.prefer(|s| s == "VBP");
             continue;
@@ -925,6 +944,7 @@ fn native_tokens<'a>(
         evidence::disambiguate(&mut result);
         relations::disambiguate(&mut result);
         frames::disambiguate(&mut result);
+        scope::disambiguate(&mut result);
     }
     if with_chunks {
         chunks(&mut result, lex.lang);
@@ -957,6 +977,11 @@ fn file_suffix(stem: &Token, suffix: &Token) -> bool {
                 | "css"
                 | "php"
                 | "js"
+                | "ts"
+                | "py"
+                | "rb"
+                | "rs"
+                | "sh"
                 | "docx"
                 | "xlsx"
                 | "zip"

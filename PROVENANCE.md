@@ -266,6 +266,13 @@ The script and synthetic unit tests are original LGPL-2.1-or-later code.
 The [human edits test](tests/natural.py) and [later draws](tests/eighth.py)
 reserve previous samples before selecting additional records. Later
 injections use disjoint RLC-GEC and WikiEdits targets instead of FLORES-200.
+The [multi-edit evaluation](tests/reference_edits.py) uses the same verified
+RLC-GEC and English WikiEdits files in memory, excluding past selection
+pools and previously used Russian documents. It compares possible subsets
+of aligned changes locally. Only aggregate results are published.
+This runner, the English phrase and scope logic, spelling ranking, name
+and notation checks and their synthetic tests are original LanguageRule
+code (LGPL-2.1-or-later); no new model or external word list is shipped.
 Scaling, shape and word-choice controls use the Tatoeba exports only for
 local evaluation. The optional `name_controls.py --swaps` creates
 single transpositions in memory only. Neither altered sentences nor

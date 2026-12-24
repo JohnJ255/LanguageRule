@@ -334,6 +334,9 @@ pub(super) fn disambiguate(ts: &mut [Token]) {
 // Use a bounded syntactic guard on the offending analysis only, never
 // immunize words against unrelated rules or edit the output post hoc.
 pub(crate) fn distinct_roles(id: &str, ts: &[Token], a: usize, b: usize) -> bool {
+    if super::scope::separate(id, ts, a, b) {
+        return true;
+    }
     let word = &ts[a];
     let before = &ts[a.saturating_sub(8)..a];
     let after = &ts[b + 1..ts.len().min(b + 9)];

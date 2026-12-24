@@ -26,6 +26,16 @@ pub(super) fn hortative(tail: &mut [Token]) -> bool {
                 )
         })
         .count();
+    // "Let's all three of us go" contains a partitive subject, not
+    // the object of a singular verb. Do not treat "let's all pupils
+    // go" the same way; that may be a genuine error for "lets".
+    let n = if matches!(&rest[n..],[count,prep,us,..] if count.has("CD")
+        && prep.lower=="of" && us.lower=="us" && !us.first)
+    {
+        n + 3
+    } else {
+        n
+    };
     if !rest.get(n).is_some_and(|v| !v.first && v.space && bare(v)) {
         return false;
     }

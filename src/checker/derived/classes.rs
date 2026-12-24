@@ -337,6 +337,9 @@ pub(in crate::checker) fn licensed(
     if super::constructions::licensed(lex, stem, tail, left, right, previous, next) {
         return true;
     }
+    if super::phrases::licensed(lex, stem, tail, left, right, previous, next) {
+        return true;
+    }
 
     if cardinal {
         // Multiples of a fractional unit take plural agreement. An

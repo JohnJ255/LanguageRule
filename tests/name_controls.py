@@ -92,7 +92,7 @@ def samples(lang, raw, count=120, *, yo_count=0):
     return result
 
 
-BLOCKS = tuple(range(1, 10))
+BLOCKS = tuple(range(1, 12))
 
 
 def draw(lang, raw, number=1):

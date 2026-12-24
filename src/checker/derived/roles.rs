@@ -3,9 +3,63 @@
 use super::common;
 use crate::{Lexicon, Reading, Speller, Token};
 
+// A frequent participle can win by substitution over an omitted interior
+// vowel ("used" vs "based"). For a missing letter in a relational
+// modifier, preserve both edges and verify the derivation, the stem and
+// a following noun. This is not another edit-distance graph traversal.
+fn relational_gap(
+    lex: &Lexicon,
+    speller: &Speller,
+    stem: &str,
+    left: &[Reading],
+    bad: &str,
+) -> Option<String> {
+    use super::super::entities::near;
+    if !left.iter().any(|r| common(&r.pos)) || left.iter().any(|r| r.pos == "CD") {
+        return None;
+    }
+    let chars = bad.chars().collect::<Vec<_>>();
+    let mut result = None;
+    for candidate in [
+        "based",
+        "driven",
+        "funded",
+        "powered",
+        "focused",
+        "oriented",
+        "centered",
+        "controlled",
+        "activated",
+        "operated",
+        "filled",
+        "related",
+        "induced",
+        "covered",
+        "owned",
+        "managed",
+        "limited",
+        "supported",
+    ] {
+        if candidate.len() != bad.len() + 1
+            || candidate.as_bytes().first() != bad.as_bytes().first()
+            || candidate.as_bytes().last() != bad.as_bytes().last()
+            || !near(&chars, candidate)
+            || !speller.accepts(candidate)
+            || !lex.analyze(candidate).iter().any(|r| r.pos == "VBN")
+        {
+            continue;
+        }
+        let fixed = format!("{stem}-{candidate}");
+        if !speller.forbidden(&fixed) && result.replace(fixed).is_some() {
+            return None;
+        }
+    }
+    result
+}
+
 // An independent noun has no following head for the ordinary modifier
 // repair filter. Try only adjacent swaps and accidental doubling on one
-// unknown ASCII component, not a second edit-distance graph search.
+// unknown ASCII component outside relational modifiers.
 // The corrected form must be unambiguous and licensed at this occurrence.
 pub(super) fn repair(
     lex: &Lexicon,
@@ -80,6 +134,23 @@ pub(super) fn repair(
             tied = true;
         }
     }
+    if !attested && left_known && next.is_some_and(|n| n.has("NN") && !n.has("NNP") && !n.has("IN"))
+    {
+        if let Some(fixed) = relational_gap(lex, speller, base, &anchor, bad) {
+            let (_, candidate) = fixed.split_once('-')?;
+            if super::licensed(
+                lex,
+                &stem,
+                candidate,
+                &anchor,
+                &lex.analyze(candidate),
+                previous,
+                next,
+            ) {
+                return Some(fixed);
+            }
+        }
+    }
     result.filter(|_| !tied)
 }
 
@@ -106,7 +177,7 @@ pub(super) fn bound_scale(lex: &Lexicon, base: &str, tail: &str) -> bool {
 // A participle can also be a possessive adjective ("having X").
 // Prefer the dictionary lemma: sided -> side, bodied -> body, legged
 // -> leg. Some forms such as haired have only an adjective reading.
-fn possessive(lex: &Lexicon, tail: &str, right: &[Reading], counted: bool) -> bool {
+pub(super) fn possessive(lex: &Lexicon, tail: &str, right: &[Reading], counted: bool) -> bool {
     let Some(root) = tail.strip_suffix("ed") else {
         return false;
     };
@@ -272,7 +343,10 @@ pub(super) fn property(
         && right.iter().any(|r| r.pos == "JJ")
         && matches!(
             tail,
-            "conscious"
+            "oriented"
+                | "focused"
+                | "centered"
+                | "conscious"
                 | "aware"
                 | "averse"
                 | "prone"
@@ -556,16 +630,26 @@ pub(super) fn licensed(
         && (ordinal(stem)
             && matches!(
                 tail,
-                "degree" | "floor" | "order" | "round" | "rank" | "class"
+                "degree"
+                    | "floor"
+                    | "story"
+                    | "order"
+                    | "round"
+                    | "rank"
+                    | "class"
+                    | "stage"
+                    | "tier"
             )
-            || matches!(stem, "top" | "bottom" | "middle" | "upper" | "lower")
-                && matches!(tail, "floor" | "deck" | "tier" | "shelf" | "row" | "level")
+            || matches!(
+                stem,
+                "top" | "bottom" | "mid" | "middle" | "upper" | "lower"
+            ) && matches!(tail, "floor" | "deck" | "tier" | "shelf" | "row" | "level")
             || matches!(stem, "same" | "opposite" | "mixed" | "single")
                 && matches!(
                     tail,
                     "sex" | "gender" | "race" | "age" | "faith" | "language"
                 )
-            || matches!(stem, "single" | "double" | "multiple" | "multi")
+            || matches!(stem, "single" | "double" | "multiple" | "multi" | "mixed")
                 && matches!(tail, "serve" | "serving" | "use" | "dose" | "portion"))
     {
         return true;

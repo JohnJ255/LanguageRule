@@ -142,6 +142,7 @@ UTF-16 с выбранным словом: другие замечания в т
 set -e
 docker build --target evaluation-reader -t proof-gec-reader:1.4.4 .
 python3 -B tests/eighth.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/reference_edits.py --download --ledger --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --next --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 3 --ledger --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
@@ -151,12 +152,14 @@ python3 -B tests/name_controls.py --sample 6 --ledger --swaps --download --refer
 python3 -B tests/name_controls.py --sample 7 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 8 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/name_controls.py --sample 9 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 10 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
+python3 -B tests/name_controls.py --sample 11 --ledger --swaps --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/independent_corpus.py --download --reference-port 8081 --baseline-port 8012 --candidate-port 8010
 python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candidate-port 8010
 ```
 
 В `name_controls.py` форма — первое подходящее написание, с учётом
-регистра. Параметр `--sample` от 1 до 9 выбирает непересекающиеся блоки по
+регистра. Параметр `--sample` от 1 до 11 выбирает непересекающиеся блоки по
 120 форм в каждой группе; `--next` равнозначен `--sample 2`.
 Для русского начиная с блока 4 отдельно проверяются ещё по 120 фраз (группа `yo`).
 В них выбрано строчное кириллическое слово длиной от четырёх букв с явной
@@ -184,6 +187,35 @@ python3 -B tests/word_audit.py --eighth --download --baseline-port 8012 --candid
 их с числом проб `swap_probes`, а не со всеми предложениями. Исходное
 слово не обязательно нормативно, а новое может оказаться настоящим;
 это не оценка полноты на естественных ошибках.
+
+### Независимые правки в текстах с несколькими изменениями
+
+В `reference_edits.py` используются пары из RLC и WikiEdits на тех же
+закреплённых версиях, без искусственных опечаток. Нужен локальный образ
+`proof-gec-reader:1.4.4`. Отбор по хешу до обращения к движкам. Исключаются
+неоднозначные эталоны, обе стороны предыдущих отборов `natural.py`
+и повторения без учёта регистра. Для RU исключены также использованные
+документы и документы RLC-Test, для EN такого ключа нет.
+
+В каждой паре от 12 до 300 символов на сторону, сходство не ниже 0,8
+по `difflib.SequenceMatcher(autojunk=False)`. От двух до четырёх
+неравных участков, не более десяти символов с каждой стороны участка.
+Это **не число ошибок**: одна правка может затронуть несколько участков.
+Перебираются все непустые подмножества изменений. Замена засчитывается,
+если при её одиночном применении получается один из этих вариантов
+целиком, без лишних изменений. В частности, разрешена замена с другим
+диапазоном, дающая ровно тот же результат. Полное исправление всех
+ошибок в паре не требуется.
+
+`first_rows` и `any_rows` — фразы хотя бы с одним таким совпадением
+первой или любой замены; `first_hits` и `any_hits` — соответствующие
+числа замечаний. В `--ledger` выводится массив: номер фразы от 1,
+движок, номер замечания от 1, ID, смещение и длина UTF-16, номер первого
+совпавшего варианта от 1 (0 при отсутствии), всего вариантов.
+Несовпадение с одной редакцией не означает ложной тревоги. Нельзя
+сравнивать доли с результатами на отобранных примерах одной ошибки.
+
+### Удаление букв
 
 В `independent_corpus.py` используются параллельные тексты Википедии
 из PUD. Проверяются все формы по написанию, не по синтаксической

@@ -5,6 +5,7 @@ use crate::{Lexicon, Speller, Token};
 
 mod classes;
 mod constructions;
+mod phrases;
 mod productivity;
 mod roles;
 pub(super) use classes::licensed;
@@ -18,6 +19,33 @@ pub(super) enum Decision {
 
 fn common(tag: &str) -> bool {
     matches!(tag, "NN" | "NN:U" | "NN:UN")
+}
+
+// Some open noun phrases have a hyphenated attributive entry in the
+// dictionary. Require both its adjective-only analysis and a determiner
+// or possessive immediately before a terminal noun. Do not suppress a
+// noun homograph, a mentioned spelling or a modifier before another word.
+pub(super) fn terminal_noun(
+    lex: &Lexicon,
+    speller: &Speller,
+    word: &str,
+    previous: Option<&Token>,
+) -> Option<String> {
+    let (stem, tail) = word.split_once('-')?;
+    if !previous.is_some_and(|p| p.has("DT") || p.has("PRP$"))
+        || !stem.bytes().all(|c| c.is_ascii_lowercase())
+        || !tail.bytes().all(|c| c.is_ascii_lowercase())
+        || !speller.accepts(word)
+        || !speller.accepts(stem)
+        || !speller.accepts(tail)
+    {
+        return None;
+    }
+    let tagged = lex.analyze(word);
+    (!tagged.is_empty()
+        && tagged.iter().all(|r| r.pos == "JJ")
+        && phrases::open_noun(stem, &lex.analyze(tail), previous, None))
+    .then(|| format!("{stem} {tail}"))
 }
 
 pub(super) fn classify(
@@ -104,6 +132,9 @@ pub(super) fn classify(
     if speller.forbidden(tail) {
         return Unknown;
     }
+    if !left_known && right_known && phrases::combining(lex, base, tail) {
+        return Accept;
+    }
     if left_known && !right_known && constructions::bound_adjective(lex, speller, base, tail) {
         return Accept;
     }
@@ -187,13 +218,48 @@ pub(super) fn classify(
     if licensed(lex, stem, tail, &left, &right, previous, next) {
         return Accept;
     }
+    // A plural in an attributive measure is an inflection error,
+    // not necessarily an edit-distance neighbour of the singular.
+    // Recheck the whole modifier in its *original* syntactic slot.
+    if cardinal && head && !singular && !next.is_some_and(|n| n.has("IN") || n.has("CC")) {
+        let mut result = None;
+        for form in right.iter().filter(|r| r.pos == "NNS" && r.lemma != tail) {
+            let candidate = format!("{base}-{}", form.lemma);
+            if !speller.forbidden(&candidate)
+                && speller.accepts(&form.lemma)
+                && licensed(
+                    lex,
+                    stem,
+                    &form.lemma,
+                    &left,
+                    &lex.analyze(&form.lemma),
+                    previous,
+                    next,
+                )
+            {
+                if result.as_ref().is_some_and(|s| s != &candidate) {
+                    return Unknown;
+                }
+                result = Some(candidate);
+            }
+        }
+        if let Some(value) = result {
+            return Correct(value);
+        }
+    }
+    if phrases::open_noun(stem, &right, previous, next) {
+        return Correct(format!("{base} {tail}"));
+    }
     // "early" has both adjective and adverb readings. Only allow its
     // adjectival use in the bounded seasonal pattern below.
     if stem.ends_with("ly")
         && left.iter().any(|r| r.pos == "RB")
         && !(stem == "early" && period(tail))
     {
-        if head && past && !left.iter().any(|r| r.pos.starts_with("JJ")) {
+        if (head || next.is_some_and(|n| n.has("VBN") || n.has("JJ")))
+            && past
+            && !left.iter().any(|r| r.pos.starts_with("JJ"))
+        {
             return Correct(format!("{base} {tail}"));
         }
         return Unknown;

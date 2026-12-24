@@ -166,6 +166,13 @@ fn english_heads_respect_partitives_quantities_and_prepositional_modifiers() {
     assert!(ts[1].chunks.contains(&"E-NP-singular"), "{ts:?}");
     assert!(ts[1].readings.iter().any(|r| r.pos == "JJS"));
     assert!(ts[5].chunks.contains(&"E-NP-plural"));
+    for text in [
+        "A row of the young trees in Norway.",
+        "A row of the young plants in bloom.",
+    ] {
+        let ts = tokenize(&lex, text);
+        assert!(ts[5].chunks.contains(&"E-NP-plural"), "{ts:?}");
+    }
     for text in ["The tallest tree fell.", "The tallest of\n\nthe trees."] {
         let ts = tokenize(&lex, text);
         assert!(!ts[1].chunks.contains(&"E-NP-singular"), "{ts:?}");

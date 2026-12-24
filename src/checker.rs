@@ -782,6 +782,28 @@ impl Checker {
                     continue;
                 }
             }
+            // A spelling attested only as an adjective is not an
+            // unconditional exception when the noun phrase ends here.
+            if !ru
+                && !t.ignore_spelling
+                && w.contains('-')
+                && !personal.contains(&w)
+                && !t.first
+                && prev.is_some_and(|p| &text[p.end..t.start] == " ")
+                && next.is_some_and(|n| n.start == t.end && matches!(n.raw, "." | "!" | "?"))
+            {
+                if let Some(value) = derived::terminal_noun(&self.lexicon, &self.speller, &w, prev)
+                {
+                    emit(
+                        span,
+                        "MORFOLOGIK_RULE_EN_US",
+                        "TYPOS",
+                        m("spelling"),
+                        vec![value],
+                    );
+                    continue;
+                }
+            }
             if t.ignore_spelling
                 || self.speller.accepts(&w)
                 || (ru && self.speller.attested_yo(&w, &self.lexicon))
@@ -908,7 +930,7 @@ impl Checker {
             }
             // Only alternatives are cached; the same token may be a name
             // here but a misspelling outside this particular group.
-            if entities.protects(i, t, &self.lexicon, &replacements)
+            if (entities.protects(i, t, &self.lexicon, &replacements)
                 || (self.name_parts.protects(
                     text,
                     tokens,
@@ -917,7 +939,8 @@ impl Checker {
                     &self.speller,
                     &replacements,
                 ) && !self.speller.forbidden(&w))
-                || orthography::name(text, tokens, i, &self.lexicon, &replacements)
+                || orthography::name(text, tokens, i, &self.lexicon, &replacements))
+                && !(ru && self.name_parts.likely_typo(t.raw))
                 || (geography::local_place(text, tokens, i, &self.lexicon, &replacements)
                     && !self.speller.forbidden(&w))
                 || (!ru
@@ -942,6 +965,16 @@ impl Checker {
                 continue;
             }
             // Context belongs to an occurrence, never to the spelling cache.
+            if !ru {
+                ranking::prefer_interior(
+                    &self.lexicon,
+                    &self.speller,
+                    prev,
+                    t,
+                    next,
+                    &mut replacements,
+                );
+            }
             ranking::order(&self.lexicon, ru, prev, t, next, &mut replacements);
             if !ru {
                 if replacements.is_empty() {

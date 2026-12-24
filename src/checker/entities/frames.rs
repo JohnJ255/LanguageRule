@@ -75,6 +75,12 @@ pub(super) fn mark(text: &str, ts: &[Token], ru: bool, marks: &mut [Option<Evide
         } else if prev.is_some_and(|p| p.lower == "the") && t.raw.ends_with('s') {
             Frame::Household
         } else if owner(text, ts, i).is_some()
+            || prev.is_some_and(|p| p.raw == "genus" && p.has("NN"))
+            || prev.is_some_and(|p| p.lower == "the")
+                && next.is_some_and(|n| {
+                    matches!(n.raw, "Front" | "Alliance" | "Party" | "Union" | "Movement")
+                })
+            || coordinated(text, ts, i)
             || prev.is_some_and(locative)
                 && next.is_some_and(|n| n.raw == "for")
                 && ts.get(i + 2).is_some_and(|n| {
@@ -98,6 +104,23 @@ pub(super) fn mark(text: &str, ts: &[Token], ru: bool, marks: &mut [Option<Evide
             marks[i] = Some(Evidence::Local(frame));
         }
     }
+}
+
+// Two coordinated two-part names at the start of a subject: require at
+// least one dictionary anchor in the other pair, never a list of unknowns.
+fn coordinated(text: &str, ts: &[Token], i: usize) -> bool {
+    let start = if ts[i].first {
+        i
+    } else if i > 0 && ts[i - 1].first {
+        i - 1
+    } else {
+        return false;
+    };
+    matches!(&ts[start..],[a,b,and,c,d,..] if and.raw=="and"
+        && [a,b,c,d].iter().all(|n|name_case(n.raw,false) && n.raw.len()>=4
+           && (n.original_readings().is_empty()||name_anchor(n,false)))
+        && (name_anchor(c,false)||name_anchor(d,false))
+        && spaced(text,&ts[start..=start+4]))
 }
 
 // The caller checks the possessive and its bare stem separately, so a

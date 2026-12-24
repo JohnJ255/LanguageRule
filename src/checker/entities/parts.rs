@@ -6,6 +6,7 @@ use crate::{Language, Lexicon, Speller, Token};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 mod borrowed;
+mod notation;
 
 const FIRST: u8 = 1;
 const LAST: u8 = 2;
@@ -185,7 +186,13 @@ impl NameParts {
     ) -> bool {
         let t = &ts[i];
         let ru = lex.lang == Language::Russian;
-        if ru && borrowed::language_example(text, ts, i, choices) {
+        if ru
+            && (notation::symbol(text, ts, i)
+                || borrowed::language_example(text, ts, i, choices)
+                || (2..=32).contains(&t.raw.len())
+                    && t.raw.is_ascii()
+                    && self.work_title(text, ts, i, choices))
+        {
             return true;
         }
         if !t.raw.starts_with(char::is_uppercase) || !(2..=40).contains(&t.raw.chars().count()) {
@@ -231,6 +238,9 @@ impl NameParts {
         }
         let role = self.roles(t.raw);
         if ru {
+            if self.foreign_label(text, ts, i, choices, role) {
+                return true;
+            }
             // Accept an exact Latin single from the global list only
             // inside Russian syntax. In particular do not licence
             // arbitrary Latin words or mixed-script spellings.
@@ -266,8 +276,43 @@ impl NameParts {
         if pair {
             return true;
         }
+        // A name explicitly introduced by a business noun and a
+        // naming verb need not exist in the personal-name inventory.
+        // Do not reinterpret any letter-changing alternative as a split.
+        if i >= 2
+            && prev.is_some_and(|p| p.raw == "named")
+            && noun_in(&ts[i - 2], &["company", "firm", "business", "organization"])
+            && spaced(text, &ts[i - 2..=i])
+            && next.is_some_and(predicate)
+            && t.raw.len() >= 7
+            && choices.iter().all(|s| {
+                s.split_once(' ').is_some_and(|(a, b)| {
+                    a.len() >= 3 && b.len() >= 3 && t.raw.strip_prefix(a) == Some(b)
+                })
+            })
+        {
+            return true;
+        }
         if role == 0 || !t.original_readings().is_empty() {
             return false;
+        }
+        // A registered component in a kinship apposition or a complete
+        // name. Preserve omissions and swaps even with many suggestions.
+        if role & FIRST != 0
+            && t.raw.len() >= 5
+            && (i >= 2
+                && ts[i - 2].has("PRP$")
+                && spaced(text, &ts[i - 2..=i])
+                && noun_in(
+                    &ts[i - 1],
+                    &[
+                        "brother", "sister", "daughter", "son", "uncle", "aunt", "cousin", "friend",
+                    ],
+                )
+                || prev.is_some_and(|p| name_anchor(p, false)) && next.is_some_and(predicate))
+            && sound(t, choices, false)
+        {
+            return true;
         }
         let place = role & PLACE != 0 && prev.is_some_and(locative);
         let full = role & FIRST != 0 && next.is_some_and(|p| name_anchor(p, false))
@@ -348,6 +393,41 @@ impl NameParts {
         }) || next.is_some_and(|n| self.roman_pair(t, n, prev.is_some_and(author)))
         {
             return sound(t, choices, false);
+        }
+        // A second transliteration is valid only as a complete ordered
+        // pair. Portuguese final u and palatalised ti, or the aspirated
+        // stop of an Indic name, are not free-standing spelling aliases.
+        for (a, b) in prev.map(|p| (p, t)).into_iter().chain(next.map(|n| (t, n))) {
+            if ![a, b]
+                .iter()
+                .all(|w| name_case(w.raw, true) && (5..=40).contains(&w.raw.chars().count()))
+            {
+                continue;
+            }
+            let (Some(first), Some(last)) = (roman(a.raw), roman(b.raw)) else {
+                continue;
+            };
+            let portuguese = |s: &str| {
+                let mut word = s.replace("sht", "st");
+                if word.starts_with('K') {
+                    word.replace_range(..1, "C");
+                }
+                if word.ends_with('u') {
+                    word.pop();
+                    word.push('o');
+                }
+                word
+            };
+            let aspirated = last
+                .strip_suffix("di")
+                .is_some_and(|stem| self.roles(&format!("{first} {stem}dhi")) & PAIR != 0);
+            if aspirated
+                || (first.ends_with('u') || last.ends_with('u'))
+                    && self.roles(&format!("{} {}", portuguese(&first), portuguese(&last))) & PAIR
+                        != 0
+            {
+                return true;
+            }
         }
         let introduction = prev.is_some_and(|p| p.lower == "я" && p.first)
             && ts

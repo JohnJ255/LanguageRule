@@ -2,6 +2,9 @@
 //! turn an accepted word into a warning, or drop a valid alternative.
 use super::{Lexicon, Token};
 
+mod omission;
+pub(super) use omission::english as prefer_interior;
+
 enum Slot {
     Subject(&'static str, &'static str),
     Case(&'static str),
@@ -148,7 +151,17 @@ pub(super) fn order(
             .analyze(word)
             .iter()
             .map(|r| {
-                if linking
+                // Keep a compatible leading reading, but do not promote
+                // a weaker dual-use noun over a possible attributive
+                // adjective just because both follow an article.
+                if i == 0
+                    && matches!(slot, Slot::Noun(false))
+                    && (r.pos == "NN:UN"
+                        || r.pos.starts_with("JJ")
+                            && next.is_some_and(|n| n.space && !n.first && n.has("NN")))
+                {
+                    1
+                } else if linking
                     && r.pos == "VBZ"
                     && matches!(
                         r.lemma.as_str(),

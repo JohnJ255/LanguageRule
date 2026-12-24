@@ -126,6 +126,77 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "The solver worked four-dimensionally.",
         "He thought of the noble-natured.",
         "The researchers tested a water-efficiency measure.",
+        "The third-story windows opened.",
+        "I want a near-perfect speaker.",
+        "Even harmless-looking strings can cause trouble.",
+        "She ordered her steak medium-rare.",
+        "We use gas-discharge lamps.",
+        "Anna pepper-sprayed him.",
+        "He was a super-hard worker.",
+        "They have a love-hate relationship.",
+        "I met them twenty-odd years ago.",
+        "We made hot-fudge sundaes.",
+        "She gave me a come-here look.",
+        "Go sleepy-sleep now.",
+        "A kindly-looking woman smiled.",
+        "They play-fight all day.",
+        "He was really out-there.",
+        "He found a miles-long and narrow road.",
+        "A higher-degree polynomial vanished.",
+        "A high-potential student passed.",
+        "We use a public-domain song.",
+        "His legs were strong and straight-legged.",
+        "We held a welcome-home party.",
+        "A magic-lantern show began.",
+        "We want detail-oriented people.",
+        "We are family-oriented.",
+        "They disliked the too-cold water.",
+        "They wore buffalo-hide coats.",
+        "Buy a low-flow faucet.",
+        "The mini-bottles broke.",
+        "She prefers extra-spicy food.",
+        "This is a catch-all for pending cases.",
+        "The tinder-dry grass caught fire.",
+        "We started a mail-order business.",
+        "We hired a mid-level manager.",
+        "These are solar-system objects.",
+        "She repeated the speech parrot-fashion.",
+        "They permit mixed-use buildings here.",
+        "Our ethno-religious group met yesterday.",
+        "The ball was well-struck and bounced away.",
+        "They plan to strip-dance.",
+        "He found a higher-paying job.",
+        "The second-story balcony cracked.",
+        "A seventh-floor apartment opened.",
+        "Drop those fifty-odd files.",
+        "She stood on a meters-high cliff.",
+        "He opted for a lower-paying role.",
+        "An unfriendly-looking man waited.",
+        "A surprisingly pale and short-legged dog slept.",
+        "She used her eight-wheeler.",
+        "A customer-oriented plan worked.",
+        "A super-fast bicycle arrived.",
+        "The window was wide-open.",
+        "We bought extra-large shirts.",
+        "A mini-concert began.",
+        "The well-timed and accurate shot landed.",
+        "A quick-thinking student answered.",
+        "The socio-economic outlook improved.",
+        "He hired a part-time teacher.",
+        "She had a better-paying job.",
+        "They sell long-distance tickets.",
+        "She answered robot-fashion.",
+        "We made a custom-order jacket.",
+        "We offered a fired-up crowd seats.",
+        "We delivered a last-minute order.",
+        "He met an old-school teacher.",
+        "My sister drove a four-wheeler.",
+        "He turned down the high-school job.",
+        "He liked the high-school, not college, program.",
+        "They made a high-school\nfilm.",
+        "She wrote the word \"high-school\".",
+        "They saw a science-fiction film.",
+        "The bus-stop sign fell.",
     ] {
         let found = check(text);
         assert!(found.is_empty(), "{text}: {found:?}");
@@ -237,6 +308,37 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
         "It was a three-acct drama.",
         "They ordered a two-dept sample.",
         "The six-exp list closed.",
+        "They need a fat-screen TV.",
+        "We own a three-leggedd stool.",
+        "We need three-wheelers bikes.",
+        "A third-stories window opened.",
+        "Those fifth-faster letters arrived.",
+        "A forward-lookingg plan appeared.",
+        "He wants a higher-pays job.",
+        "The book was family-orient.",
+        "We hired a detail-orient editor.",
+        "They liked the mid-chair.",
+        "It was a super-chairs sale.",
+        "A thirty-odds offer came.",
+        "We saw a lamp-chair factory.",
+        "She was too-chairs.",
+        "The red-chair bag sold.",
+        "The building was windows-high.",
+        "I have an air-window plan.",
+        "The knife was stone-soft.",
+        "A badly-written report fell.",
+        "She took the chair-table.",
+        "We had a milk-cake party.",
+        "The girl was slowly-looking at a bird.",
+        "The well-chair shop closed.",
+        "We made a caterpillar-chair.",
+        "The park was fast-painted.",
+        "They visited a high-school.",
+        "He ate five-chair.",
+        "A seven-days guarantee was offered.",
+        "I ran miles-long.",
+        "They traveled for miles-long.",
+        "They preferred the solar-systems effect.",
     ] {
         let word = text
             .split_whitespace()
@@ -250,6 +352,82 @@ fn independent_compound_evidence_survives_inflection_without_licensing_random_pa
             (text.find(word).unwrap(), word.len()),
             "{text}: {errors:?}"
         );
+    }
+
+    // The dictionary exception must respect the disabled rule and
+    // personal vocabulary even with a nonbreaking hyphen.
+    for (disabled, words) in [
+        (HashSet::from(["MORFOLOGIK_RULE_EN_US"]), HashSet::new()),
+        (HashSet::new(), HashSet::from(["high-school".to_string()])),
+    ] {
+        let hits = checker
+            .check("They visited a high‑school.", &disabled, &words)
+            .unwrap();
+        assert!(!hits.iter().any(|h| h.rule.id == "MORFOLOGIK_RULE_EN_US"));
+    }
+
+    // A grammatical number change and an open compound need not be
+    // plausible neighbors in the spelling graph. Check the selected
+    // occurrence, UTF-16 offsets and stability after applying the fix.
+    for (left, wrong, right, end) in [
+        ("They visited a ", "high‑school", "high school", "."),
+        (
+            "I need a ",
+            "politically-motivated",
+            "politically motivated",
+            " reply.",
+        ),
+        (
+            "They nursed a ",
+            "recently-recovered",
+            "recently recovered",
+            " sprained ankle.",
+        ),
+        ("We want ", "freshly-brewed", "freshly brewed", " coffee."),
+        ("We need a ", "three-days", "three-day", " course."),
+        ("He drove a ", "five-vehicles", "five-vehicle", " convoy."),
+        ("We planned a ", "two‑weeks", "two‑week", " trip."),
+        ("They built a ", "five-feet", "five-foot", " wall."),
+        ("We took the ", "flash-drive", "flash drive", " from him."),
+        ("I marked two ", "bus-stops", "bus stops", " nearby."),
+        ("I enjoy ", "science-fiction", "science fiction", "."),
+        ("We argued about ", "middle-school", "middle school", "."),
+        (
+            "The ",
+            "family-orietned",
+            "family-oriented",
+            " guide arrived.",
+        ),
+        ("We tested a ", "ground-bsed", "ground-based", " system."),
+        ("They chose a ", "water‑bsed", "water‑based", " paint."),
+        ("She used a ", "battery-powred", "battery-powered", " tool."),
+        (
+            "They read the ",
+            "student-focsed",
+            "student-focused",
+            " report.",
+        ),
+        ("The ", "hihger-paying", "higher-paying", " job opened."),
+    ] {
+        let text = format!("🙂 {left}{wrong}{end}");
+        let errors = check(&text);
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        let m = &errors[0];
+        assert_eq!(
+            (m.offset, m.length),
+            (
+                3 + left.encode_utf16().count(),
+                wrong.encode_utf16().count()
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            m.replacements.first().map(|v| v.value.as_str()),
+            Some(right),
+            "{text}: {m:?}"
+        );
+        let fixed = text.replace(wrong, right);
+        assert!(check(&fixed).is_empty(), "{fixed}");
     }
 
     for (mistake, fixed, context) in [

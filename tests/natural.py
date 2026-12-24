@@ -127,6 +127,12 @@ def continuation(lang, limit, *, reserved=None):
         if reserved is not None:
             reserved.update((a+w+d).casefold() for _, _, a, b, c, d in records[:160] for w in (b, c))
         return records[160:]
+    eligible, excluded, owners = document_pool(previous)
+    return list(selected(eligible, limit, excluded, owners))
+
+
+def document_pool(previous):
+    """Exclude known RLC-Test documents before drawing any new examples."""
     excluded = {s.casefold() for pair in previous for s in pair}
     owners = defaultdict(set)
     blocked = set()
@@ -140,8 +146,7 @@ def continuation(lang, limit, *, reserved=None):
         src = row["text"]
         owners[src].add(doc)
         pairs.append((src, row["corrected"]))
-    eligible = ((s, t) for s, t in pairs if owners[s].isdisjoint(blocked))
-    return list(selected(eligible, limit, excluded, owners))
+    return [(s, t) for s, t in pairs if owners[s].isdisjoint(blocked)], excluded, owners
 
 
 def third(lang):

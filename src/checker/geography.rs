@@ -114,7 +114,7 @@ fn geographic_head(head: &Token, ru: bool) -> bool {
 // which independently license a place as the endpoint are considered.
 fn route(head: &Token, prep: &Token, ru: bool) -> bool {
     if ru {
-        matches!(prep.raw, "из" | "в" | "до")
+        matches!(prep.raw, "из" | "в" | "до" | "на")
             && (noun_in(
                 head,
                 &[
@@ -137,6 +137,8 @@ fn route(head: &Token, prep: &Token, ru: bool) -> bool {
                             | "уехать"
                             | "прибыть"
                             | "переехать"
+                            | "отправиться"
+                            | "вернуться"
                     )
             }))
     } else {
@@ -148,7 +150,14 @@ fn route(head: &Token, prep: &Token, ru: bool) -> bool {
                 r.pos.starts_with("VB")
                     && matches!(
                         r.lemma.as_str(),
-                        "fly" | "sail" | "travel" | "emigrate" | "immigrate"
+                        "fly"
+                            | "sail"
+                            | "travel"
+                            | "emigrate"
+                            | "immigrate"
+                            | "hurry"
+                            | "return"
+                            | "move"
                     )
             }))
     }
@@ -165,7 +174,7 @@ pub(super) fn local_place(
     let t = &tokens[i];
     if !t.raw.starts_with(char::is_uppercase)
         || !t.original_readings().is_empty()
-        || !(5..=40).contains(&t.raw.chars().count())
+        || !(4..=40).contains(&t.raw.chars().count())
         || !name_case(t.raw, ru)
     {
         return false;
@@ -176,6 +185,14 @@ pub(super) fn local_place(
         .map(|j| &tokens[j])
         .filter(|p| joined(p, t));
     let earlier = before.and_then(|p| tokens.get(i.checked_sub(2)?).filter(|q| joined(q, p)));
+    // An explicit geographic relation can license even a short island
+    // name. A bare preposition or adjective cannot.
+    let language = ru
+        && before.is_some_and(|p| matches!(p.raw, "на" | "в"))
+        && earlier.is_some_and(|q| noun_in(q, &["язык", "население", "климат", "столица"]));
+    if t.raw.chars().count() == 4 && !language {
+        return false;
+    }
     let left = before.is_some_and(|p| {
         if earlier.is_some_and(|q| route(q, p, ru)) {
             return true;
@@ -311,6 +328,9 @@ pub(super) fn local_place(
                             | "родился"
                             | "родилась"
                             | "родились"
+                            | "вырос"
+                            | "выросла"
+                            | "выросли"
                             | "был"
                             | "была"
                             | "были"
@@ -338,7 +358,7 @@ pub(super) fn local_place(
                         )
                 }))
         } else {
-            matches!(p.raw, "in" | "near")
+            matches!(p.raw, "in" | "near" | "on")
                 && earlier.is_some_and(|q| {
                     q.readings.iter().any(|r| {
                         r.pos.starts_with("VB")
@@ -370,7 +390,13 @@ pub(super) fn local_place(
             matches!(p.lower.as_str(), "visited" | "visit" | "visits") || locative_preposition(p)
         }) && matches!(&tokens[i+1..],[comma,country,..] if comma.raw=="," && comma.start==t.end
             && joined(comma,country) && country.has("NNP") && name_case(country.raw,false));
-    if !left
+    let local = ru
+        && before.is_some_and(|p| p.raw == "в")
+        && earlier
+            .is_some_and(|q| noun_in(q, &["дорога", "вокзал", "аэропорт", "метро", "набережная"]));
+    if !language
+        && !local
+        && !left
         && !right
         && !located
         && !endpoint
@@ -381,6 +407,27 @@ pub(super) fn local_place(
         return false;
     }
     let lower: Vec<_> = t.lower.chars().collect();
+    // A common noun with one substitution is weak evidence against a
+    // birthplace followed by a region. Never overrule a close name,
+    // transposition, insertion or omission.
+    if !ru
+        && located
+        && matches!(&tokens[i+1..],[comma,place,..]
+        if comma.raw=="," && comma.start==t.end && joined(comma,place) && place.has("NNP"))
+        && choices.iter().all(|s| {
+            !near(&lower, s)
+                || s.chars().count() == lower.len()
+                    && s.to_lowercase()
+                        .chars()
+                        .zip(&lower)
+                        .filter(|(a, b)| a != *b)
+                        .count()
+                        == 1
+                    && !lex.analyze(s).iter().any(|r| r.pos == "NNP")
+        })
+    {
+        return true;
+    }
     // A typo in an explicitly dotted name may be two edits away from
     // an undotted dictionary form. Compare the undotted spelling too;
     // it may block immunity but never grants it.
@@ -410,7 +457,7 @@ pub(super) fn local_place(
     {
         return true;
     }
-    let governed = (ru && (located || list || endpoint || left))
+    let governed = (ru && (located || list || endpoint || left || local))
         .then(|| {
             before.map(|p| {
                 if list {
@@ -438,6 +485,8 @@ pub(super) fn local_place(
                     "из" | "до" => format!("{stem}ы"),
                     _ => continue,
                 }
+            } else if matches!(prep, "в" | "на") && !endpoint && candidate.ends_with('ь') {
+                format!("{}е", candidate.trim_end_matches('ь'))
             } else if matches!(prep, "в" | "на")
                 && !endpoint
                 && !candidate.ends_with([
@@ -453,6 +502,14 @@ pub(super) fn local_place(
             }
         }
     }
+    // A venue followed by a locative is weaker than a travel verb:
+    // use it only with the exact attested stem, never for an
+    // unattested oblique that may have an extra error in the stem.
+    let soft_stem = t.raw.strip_suffix('е').is_some_and(|stem| {
+        choices
+            .iter()
+            .any(|s| s.strip_suffix('ь') == Some(stem) && name_case(s, true))
+    });
     if governed.is_some_and(|position| {
         // The location form of a borrowed place may be missing from the
         // graph even though the exact nominative is a spelling candidate.
@@ -466,6 +523,7 @@ pub(super) fn local_place(
             "в" | "на" => {
                 t.raw.strip_suffix('е').is_some_and(|stem| {
                     base(stem, "а")
+                        || base(stem, "ь")
                         || base(stem, "")
                             && !stem.ends_with(['а', 'е', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я', 'ё'])
                 }) || endpoint && t.raw.strip_suffix('у').is_some_and(|stem| base(stem, "а"))
@@ -476,7 +534,7 @@ pub(super) fn local_place(
                 .is_some_and(|stem| base(stem, "а")),
             _ => false,
         }
-    }) && !lower.windows(2).any(|w| w[0] == w[1])
+    }) && (!lower.windows(2).any(|w| w[0] == w[1]) || soft_stem)
         && choices.iter().all(|s| {
             let other = s.to_lowercase();
             !near(&lower, s)
@@ -487,6 +545,9 @@ pub(super) fn local_place(
         })
     {
         return true;
+    }
+    if local && !(left || located || list || endpoint) {
+        return false;
     }
     choices.iter().all(|s| {
         // Arbitrary dictionary splits of one long name are common.
